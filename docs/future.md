@@ -19,14 +19,28 @@ ae-motion's After Effects side is a CEP panel (`panel/`) that runs ExtendScript 
 
 Adobe guarantees at least two years between After Effects' UXP public beta and CEP's removal. ExtendScript scripts are not affected by the transition. Source: [Adobe's migration timeline (September 2026)](https://blog.developer.adobe.com/en/publish/2026/09/investing-in-the-future-of-creative-cloud-extensibility-uxp-comes-to-our-flagship-applications).
 
+### What we found (checked 2026-12-02)
+
+Work on the move happens on the `uxp` branch and is not released until the whole move is done. `uxp/probe/` holds a development-only probe plugin and its server (`node uxp/probe/server.ts`) that reports what After Effects' UXP API exposes to a third-party plugin.
+
+- **API.** `require("aftereffects")` gives `app` and the same object model as ExtendScript (`app.project`, `items.addComp`, `layers.addSolid/addText/addShape/addNull/addCamera/addLight`, `precompose`, `Property.setValueAtTime/setTemporalEaseAtKey/setSpatialTangentsAtKey/setRovingAtKey`, `expression`, `PropertyGroup.addProperty`, `setTrackMatte`, `replaceSource`, `saveFrameToPng`, the render queue). Calls are synchronous. Every member is "Min Version 27.0". Not seen in the reference: `splitLayer`, a layer `marker` shortcut (use `property("ADBE Marker")`), `toComp`, Convert Audio to Keyframes (probably a menu command through `findMenuCommandId` / `executeCommand`).
+- **Adobe's own bridge.** AE 27.0 bundles an "AE MCP Bridge" UXP plugin (`com.adobe.dva.ae.mcp`, in the app's `Contents/UXP/plugins`). Its manifest is a working reference: host `"app": "aftereffects"`, `manifestVersion` 6, `network.domains` `["ws://localhost:*", "http://localhost:*"]`. Its code builds `new ae.KeyframeEase(speed, influence)` and `new ae.MarkerValue(...)` from the module, waits on `comp.saveFrameToPng(t, path).wait()`, maps `/tmp/` to `/private/tmp/`, and runs ExtendScript through `require("uxp").dvaaescripting.evalScriptOnNativeES(source)`. Whether a third-party plugin can reach `dvaaescripting` is what the probe checks.
+- **No server in UXP.** Only client networking (fetch, XHR, WebSocket client) behind the manifest's `network.domains`; no listen API. No launching processes (`shell.openPath` / `openExternal` only) and no hybrid (native) plugins in After Effects.
+- **Loading plugins in development.** UXP Developer Tool 2.4.0 "Supports After Effects Beta v27.1+": it does not connect to the release AE 27.0 ("No applications are connected to the service"). Use After Effects (Beta) 27.1+, with Settings > Scripting & Expressions > Enable UXP Developer Mode (requires restart).
+
 ### What a move to UXP would touch
 
-- **The bridge.** Today the panel is the HTTP server and the MCP server connects to it (`src/bridge.ts`, `panel/main.js`). Adobe's pages don't say whether a UXP plugin can listen for connections or only make outgoing ones (fetch, WebSocket client). If only outgoing, the direction flips: the MCP server listens on 127.0.0.1 and the plugin connects to it, still with the token.
-- **The host.** Every command in `host/` would be ported from ES3 ExtendScript to the UXP After Effects API. The ES3 rules, the `host.jsx` build and the `evalScript` string round trip go away; the TypeScript pilot (`host/core/layout.ts`, `host/commands/design.ts`) is the closest starting point. Calls become async.
+- **The bridge.** Today the panel is the HTTP server and the MCP server connects to it (`src/bridge.ts`, `panel/main.js`). A UXP plugin can only make outgoing connections, so the direction flips: the MCP server listens on 127.0.0.1 and the plugin connects to it over WebSocket. The plugin must check the server knows the token before it runs anything (another local process could take the port first).
+- **The host.** Every command in `host/` would be ported from ES3 ExtendScript to the UXP After Effects API. Since the object model matches and calls stay synchronous, most of `host/` (already TypeScript) should carry over with a new build target: modern JavaScript, `app` from `require("aftereffects")`, constructors and enums from the module instead of globals, paths as strings instead of `File`. The ES3 rules, the `host.jsx` build and the `evalScript` string round trip go away.
 - **The quirks.** Every After Effects quirk in `CLAUDE.md` and `docs/development.md` was found in ExtendScript. Each needs re-checking under UXP, and the mocks in `test/` re-modelling to match.
 - **The panel.** The status UI, token meter and Update button move to UXP's HTML/Spectrum UI, and the Update button can't run `scripts/update.ts` and the installer the way the CEP panel's Node can.
 - **Mostly unchanged.** The MCP server in `src/`: tool definitions, schemas, sandboxing, `batch`, rendering through `aerender` and the ffmpeg checks.
 
-### When to start
+### Next steps
 
-Not yet. After the public beta ships, check that the After Effects UXP API covers what ae-motion needs: keyframes (ease, roving, spatial tangents), expressions, masks and shape paths, effects, cameras and lights, markers, menu commands, `saveFrameToPng`, Convert Audio to Keyframes and project save/open. Then check networking (see the bridge, above). Until then, CEP keeps working; leave a margin before December 2028, when users would otherwise have to turn CEP back on themselves.
+1. Run the probe in After Effects (Beta): does `dvaaescripting.evalScriptOnNativeES` work for a third-party plugin, and does `ws://127.0.0.1` connect?
+2. Check each area live through the probe: keyframes (ease, roving, spatial tangents), expressions, masks and shape paths, effects, cameras and lights, markers, menu commands, `saveFrameToPng`, Convert Audio to Keyframes, project save/open, render queue.
+3. Flip the bridge in `src/bridge.ts` (WebSocket server, token check) and build the UXP panel.
+4. Port `host/`, re-check the quirks in `host/CLAUDE.md`, update the mocks and the live tests.
+
+CEP keeps working on `main` meanwhile; leave a margin before December 2028, when users would otherwise have to turn CEP back on themselves.
