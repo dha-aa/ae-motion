@@ -8,7 +8,7 @@ Moves ae-motion from Adobe's CEP to UXP (a major version: After Effects 2027 / 2
 
 ### Changed
 - **The After Effects side is a UXP plugin** (Window > UXP Plugins > AE Motion MCP) instead of a CEP panel. It uses only Adobe's documented UXP API and runs the same commands as before: the live test suite passes in full (35/35) in After Effects (Beta) 27.1.
-- **The installer installs the plugin with Adobe's plugin installer** (the one that comes with the Creative Cloud app) and removes the old CEP panel. "Allow Scripts to Write Files and Access Network" and unsigned CEP panels (`PlayerDebugMode`) are no longer needed.
+- **The installer installs the plugin with Adobe's plugin installer** (the one that comes with the Creative Cloud app). After Effects 27.0 loads third-party UXP plugins only with its beta feature "UXP Plugins and 3rd Party Developer Tools" on, which After Effects (Beta) has; this version waits for a release that has it. "Allow Scripts to Write Files and Access Network" and unsigned CEP panels (`PlayerDebugMode`) are no longer needed.
 - **The connection runs the other way:** a UXP plugin can't accept connections, so the MCP server listens (on `127.0.0.1`, ports 47700-47719) and the plugin connects to every server running (Claude Code and Claude Desktop at once). The token is never sent: both sides prove they hold it, so another program can neither drive After Effects through the plugin nor pose as it.
 - `run_jsx` runs JavaScript against the UXP API (`app`, the classes and the enums are in scope), not ExtendScript.
 - The panel's Update button asks a connected MCP server to run the update (a UXP plugin can't start programs); afterwards, restart After Effects and your AI client.

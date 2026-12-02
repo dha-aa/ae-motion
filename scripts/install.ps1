@@ -1,8 +1,7 @@
 # Installs the AE Motion MCP plugin for After Effects (Windows) and builds the MCP server.
 #   1. npm install; npm run build   (dist\ and uxp\plugin\host.js)
 #   2. check the built server starts (scripts\check.ts)
-#   3. package the UXP plugin and install it with Adobe's plugin installer (scripts\install-plugin.ts; it also removes
-#      the CEP panel of ae-motion 2.x)
+#   3. package the UXP plugin and install it with Adobe's plugin installer (scripts\install-plugin.ts)
 #   4. install.json next to the bridge file (repo path, PATH) for the plugin's Update button, which the server runs
 #   5. register the server with Claude Desktop and Claude Code (scripts\register.ts; AE_MCP_REGISTER=0 skips it)
 $ErrorActionPreference = "Stop"

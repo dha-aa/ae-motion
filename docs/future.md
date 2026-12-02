@@ -55,13 +55,18 @@ Work on the move happens on the `uxp-migration` branch and is not released until
 ### Done since
 
 - CEP removed: `panel/`, `HttpBridge`, the JSON polyfill; the build writes only `uxp/plugin/host.js`. The mock tests run the UXP `host.js` (`test/load-host.ts`) and model UXP's behaviour; `test/uxp-bridge.test.ts` and `test/uxp-plugin.test.ts` test the bridge and the real plugin.
-- Installers: `scripts/install-plugin.ts` packages `build/ae-motion-mcp.ccx` and installs it with Adobe's Unified Plugin Installer Agent (`--install`; `--remove "AE Motion MCP"` uninstalls), and removes the 2.x CEP panel. No scripting setting or `PlayerDebugMode`.
+- Installers: `scripts/install-plugin.ts` packages `build/ae-motion-mcp.ccx` and installs it with Adobe's Unified Plugin Installer Agent (`--install`; `--remove "AE Motion MCP"` uninstalls). No scripting setting or `PlayerDebugMode`.
 - Update button: the plugin asks a connected server, which runs `scripts/update.ts` (`runUpdate`).
 - The run-ae-motion skill driver, the docs and the CHANGELOG describe the UXP setup.
 
+### Checked in the release After Effects 27.0 (2026-12-02)
+
+- Adobe's plugin installer (Unified Plugin Installer Agent) accepts the unsigned `build/ae-motion-mcp.ccx` and lists "AE Motion MCP" as enabled for After Effects 27.0.
+- But After Effects 27.0 does not load it: third-party UXP plugins are a beta feature there, "UXP Plugins and 3rd Party Developer Tools" (`$$$/AE/BetaFeature/UXPPlugins`, "Enables third-party developers to build UXP plugins with the aid of the UXP Developer Tool and Ae Scripting DOM"). It is on in After Effects (Beta) and off in the release, which then has no Window > UXP Plugins menu. So the UXP version can't replace CEP for users until a regular release turns it on; `install-plugin.ts` no longer removes the CEP panel.
+
 ### Next steps
 
-1. Install for real in the release After Effects 27.0: does Adobe's installer accept the unsigned `.ccx`, does the panel show under Window > UXP Plugins and connect, and does everything work with "Allow Scripts to Write Files and Access Network" off? Then run the live tests there.
+1. Wait for a regular After Effects release with "UXP Plugins and 3rd Party Developer Tools" on, then check there: the panel under Window > UXP Plugins connects, everything works with "Allow Scripts to Write Files and Access Network" off, and the live tests pass. Until then, `main` (CEP) is what users run.
 2. The Windows installer (not run yet).
 3. Move `host/` to modern JavaScript (drop the ES3 rules, the ES5 build with TypeScript 5.9 and the ES3 lint).
 4. Re-check the mesh material in each new After Effects (Beta).

@@ -1,7 +1,9 @@
 // Packages the UXP plugin (uxp/plugin, with the generated host.js) as build/ae-motion-mcp.ccx and, with --install,
 // installs it with Adobe's Unified Plugin Installer Agent (the documented command-line install of a .ccx; double-
-// clicking the .ccx does the same through Creative Cloud). Also removes the CEP panel of ae-motion 2.x, which the
-// plugin replaces. The installers (install.sh / install.ps1) run it after the build.
+// clicking the .ccx does the same through Creative Cloud). The CEP panel of ae-motion 2.x is left alone: After Effects
+// 27.0 loads third-party UXP plugins only with its beta feature "UXP Plugins and 3rd Party Developer Tools" on (it is
+// on in After Effects (Beta), off in the release), so the CEP panel stays until a release loads the plugin.
+// The installers (install.sh / install.ps1) run it after the build.
 //
 //   node scripts/install-plugin.ts [--install]
 import { spawnSync } from "node:child_process";
@@ -65,7 +67,7 @@ export function installerAgent(platform: string = process.platform): string | nu
   return p && fs.existsSync(p) ? p : null;
 }
 
-/** The CEP panel folder of ae-motion 2.x (the UXP plugin replaces it). */
+/** The CEP panel folder of ae-motion 2.x (the UXP plugin will replace it; it is not removed yet). */
 export function cepPanelDir(platform: string = process.platform, home: string = os.homedir()): string | null {
   if (platform === "darwin") return path.join(home, "Library", "Application Support", "Adobe", "CEP", "extensions", "com.aemotion.mcp");
   if (platform === "win32") return path.join(process.env.APPDATA || path.join(home, "AppData", "Roaming"), "Adobe", "CEP", "extensions", "com.aemotion.mcp");
@@ -80,11 +82,6 @@ function main(): number {
   console.log(`Packaged the After Effects plugin v${version}: ${path.relative(ROOT, CCX)}`);
   if (!process.argv.includes("--install")) return 0;
 
-  const cep = cepPanelDir();
-  if (cep && fs.existsSync(cep)) {
-    fs.rmSync(cep, { recursive: true, force: true });
-    console.log(`Removed the old CEP panel (${cep}): the UXP plugin replaces it.`);
-  }
   const agent = installerAgent();
   if (!agent) {
     console.error(`Adobe's plugin installer was not found (it comes with the Creative Cloud app). Install the plugin by double-clicking ${CCX}.`);
