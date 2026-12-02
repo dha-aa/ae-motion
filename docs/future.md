@@ -68,7 +68,7 @@ Work on the move happens on the `uxp-migration` branch and is not released until
 
 The UXP version ships as 3.0.0 with the stable After Effects 27.1 release (the plugin's minimum is 27.1.0). Until then `uxp-migration` is held: no merge, no tag. Daily use stays on `main` (CEP) in After Effects 2027; UXP work is tested in After Effects (Beta).
 
-Done on the branch since: `host/` is modern JavaScript (ES2022, TypeScript 7 only; no `File` / `Folder` / `$`, no ES3 lint), and the docs describe the host rules (synchronous, documented UXP API only).
+Done on the branch since: `host/` is modern JavaScript (ES2022, TypeScript 7 only; no `File` / `Folder` / `$`, no ES3 lint), and the docs describe the host rules (synchronous, documented UXP API only). Checked: the live tests pass 35/35 in After Effects (Beta) 27.1 on it, and CI passes on Windows, Linux and macOS (`gh workflow run CI --ref uxp-migration`).
 
 ### Next steps
 
