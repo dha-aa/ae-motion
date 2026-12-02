@@ -151,3 +151,8 @@ const server = createServer((req, res) => {
 });
 server.on("upgrade", upgrade);
 server.listen(PORT, "127.0.0.1", () => console.log(`probe server on 127.0.0.1:${PORT}`));
+// "localhost" can resolve to ::1 inside After Effects: listen there too.
+const server6 = createServer((req, res) => server.emit("request", req, res));
+server6.on("upgrade", upgrade);
+server6.on("error", (e) => console.log("no IPv6 listener:", e.message));
+server6.listen(PORT, "::1", () => console.log(`probe server on [::1]:${PORT}`));

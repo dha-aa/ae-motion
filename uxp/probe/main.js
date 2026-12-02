@@ -13,11 +13,30 @@ try {
 }
 
 const PORT = 47613;
-const URLS = ["ws://127.0.0.1:" + PORT, "ws://localhost:" + PORT];
+const URLS = ["ws://localhost:" + PORT, "ws://127.0.0.1:" + PORT];
 
+// Status lines also go to ~/.ae-motion-mcp/uxp-probe.log so they can be read without looking at the panel.
 function status(text) {
   const el = document.getElementById("status");
   if (el) el.textContent = text;
+  try {
+    const dir = require("os").homedir() + "/.ae-motion-mcp";
+    try {
+      fs.mkdirSync(dir);
+    } catch (e) {
+      // exists
+    }
+    const file = dir + "/uxp-probe.log";
+    let prev = "";
+    try {
+      prev = String(fs.readFileSync(file, { encoding: "utf-8" }));
+    } catch (e) {
+      // first line
+    }
+    fs.writeFileSync(file, prev + new Date().toISOString() + " " + text + "\n", { encoding: "utf-8" });
+  } catch (e) {
+    // no file access: the panel still shows it
+  }
 }
 
 function readToken() {
@@ -149,7 +168,7 @@ function connect(attemptNo) {
   try {
     ws = new WebSocket(url);
   } catch (e) {
-    status("WebSocket threw: " + e);
+    status("WebSocket threw for " + url + ": " + ((e && e.message) || e));
     setTimeout(() => connect(attemptNo + 1), 2000);
     return;
   }
@@ -178,7 +197,7 @@ function connect(attemptNo) {
       send(Object.assign({ type: "result", id: msg.id }, res));
     }
   };
-  ws.onerror = () => status("error on " + url);
+  ws.onerror = (e) => status("error on " + url + ": " + ((e && e.message) || (e && e.type) || e));
   ws.onclose = () => {
     status("closed " + url + "; retrying");
     setTimeout(() => connect(attemptNo + 1), 2000);
@@ -190,4 +209,46 @@ try {
 } catch (e) {
   // setup can only run once per load; ignore on reload
 }
-connect(0);
+try {
+  const m = JSON.parse(String(fs.readFileSync("plugin:/manifest.json", { encoding: "utf-8" })));
+  status("loaded; manifest v" + m.manifestVersion + " network " + JSON.stringify(m.requiredPermissions && m.requiredPermissions.network));
+} catch (e) {
+  status("loaded; manifest unreadable: " + e);
+}
+function diagnose() {
+  try {
+    status("uxp versions " + JSON.stringify(uxp.versions) + " host " + uxp.host.name + " " + uxp.host.version);
+  } catch (e) {
+    status("versions: " + e);
+  }
+  try {
+    const pm = uxp.pluginManager;
+    status("pluginManager keys " + JSON.stringify(keysOf(pm)));
+    const plugins = Array.from(pm.plugins || []);
+    const me = plugins.find((p) => p.id === "com.aemotion.uxpprobe");
+    status("self " + (me ? JSON.stringify({ keys: keysOf(me), manifest: me.manifest && me.manifest.requiredPermissions }) : "not listed"));
+  } catch (e) {
+    status("pluginManager: " + e);
+  }
+  for (const url of ["http://127.0.0.1:47613/ping", "http://localhost:47613/ping"]) {
+    try {
+      fetch(url).then(
+        (r) => status("fetch " + url + " -> " + r.status),
+        (e) => status("fetch " + url + " rejected: " + ((e && e.message) || e)),
+      );
+    } catch (e) {
+      status("fetch " + url + " threw: " + ((e && e.message) || e));
+    }
+  }
+  try {
+    const x = new XMLHttpRequest();
+    x.onload = () => status("xhr -> " + x.status);
+    x.onerror = (e) => status("xhr error " + ((e && e.type) || e));
+    x.open("GET", "http://127.0.0.1:47613/ping");
+    x.send();
+  } catch (e) {
+    status("xhr threw: " + ((e && e.message) || e));
+  }
+}
+diagnose();
+setTimeout(() => connect(0), 3000);
