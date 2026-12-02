@@ -70,8 +70,31 @@ C.set_comp = function (a: Args["set_comp"]) {
     if (ws < 0 || wd <= 0 || ws + wd > c.duration + EPS) fail("BAD_ARGS", "work_area must fit inside the comp (0 to " + c.duration + " s)", "Lengthen the comp first (set_comp duration) or shorten the work area");
     setWorkArea(c, ws, wd);
   }
+  if (a.clear_guides === true || a.guides) return compGuides(c, a, compInfo(c, false));
   return compInfo(c, false);
 };
+
+// set_comp guides: clear_guides removes them all (from the last, as indexes shift), guides adds; out lists the comp's
+// guides after the change.
+function compGuides(c: any, a: Args["set_comp"], out: Obj): Obj {
+  var i, g, list: Obj[] = [];
+  if (typeof c.addGuide !== "function") fail("UNSUPPORTED", "Guides are not scriptable in this After Effects version", "Update After Effects");
+  if (a.clear_guides === true) { for (i = (c.guides ? c.guides.length : 0) - 1; i >= 0; i--) c.removeGuide(i); }
+  for (i = 0; i < (a.guides || []).length; i++) {
+    g = a.guides![i];
+    if (g.unit === "percent" && (g.position < 0 || g.position > 100)) fail("BAD_ARGS", "guides[" + i + "]: a percent position is 0 to 100");
+    // addGuide(orientation, pixels) takes 0 (horizontal) or 1 (vertical), not the GuideOrientationType values (those
+    // only describe a guide read back); a plain options object is refused, so a percent becomes pixels of the comp
+    c.addGuide(g.orientation === "horizontal" ? 0 : 1,
+      g.unit === "percent" ? g.position / 100 * (g.orientation === "horizontal" ? c.height : c.width) : g.position);
+  }
+  for (i = 0; i < (c.guides ? c.guides.length : 0); i++) {
+    g = c.getGuideAsObject(i);
+    list.push({ orientation: g.orientationType === GuideOrientationType.HORIZONTAL ? "horizontal" : "vertical", position: g.position, unit: g.positionType === GuidePositionType.PERCENTAGE ? "percent" : "px" });
+  }
+  out.guides = list;
+  return out;
+}
 
 // ----- footage interpretation and folders (import_footage, set_item) -----
 // Verified in AE 26.3: image sequences import at 30 fps whatever they were rendered at; loop multiplies the duration;
@@ -169,11 +192,43 @@ C.set_item = function (a: Args["set_item"]) {
     it.parentFolder = folderFor(a.folder);
   }
   interpret(it, a, skipped);
+  if (has(a, "proxy") || a.proxy === null || has(a, "use_proxy")) {
+    if (!(it instanceof FootageItem || it instanceof CompItem)) fail("BAD_ARGS", "Item " + a.item_id + " is a folder: proxies are for footage and comps");
+    if (a.proxy === null) it.setProxyToNone();
+    else if (has(a, "proxy")) {
+      if (!pathExists(a.proxy)) fail("NOT_FOUND", "Proxy file not found: " + a.proxy, "Check the path; paths must be inside the allowed folders (AE_MCP_ALLOWED_DIRS)");
+      it.setProxy(a.proxy as any);
+    }
+    if (has(a, "use_proxy")) {
+      if (a.use_proxy === true && !it.proxySource) fail("BAD_ARGS", "Item " + a.item_id + " has no proxy", "Pass proxy with a file first");
+      it.useProxy = a.use_proxy === true;
+    }
+  }
   res = itemInfo(it);
+  if (has(a, "proxy") || a.proxy === null || has(a, "use_proxy")) { res.proxy = filePath(safe(function () { return (it as any).proxySource ? (it as any).proxySource.file : null; })); res.use_proxy = (it as any).useProxy === true; }
   if (has(a, "comment")) res.comment = it.comment;
   if (has(a, "label")) res.label = it.label;
   if (skipped.length) res.skipped = skipped;
   return res;
+};
+
+C.clean_project = function (a: Args["clean_project"]) {
+  var p = app.project, out: Obj = {}, keep: any[] = [], i, before, from, to;
+  if (a.consolidate !== true && a.remove_unused !== true && !a.reduce_to && !a.replace_font) fail("BAD_ARGS", "Pass at least one of consolidate, remove_unused, reduce_to, replace_font");
+  // check everything before changing anything
+  if (a.reduce_to) { for (i = 0; i < a.reduce_to.length; i++) keep.push(getComp(a.reduce_to[i])); }
+  if (a.replace_font) {
+    if (!app.fonts || typeof (p as any).replaceFont !== "function") fail("UNSUPPORTED", "Replacing fonts needs a newer After Effects", "Change each text layer with set_text font");
+    from = app.fonts!.getFontsByPostScriptName(a.replace_font.from); to = app.fonts!.getFontsByPostScriptName(a.replace_font.to);
+    if (!from || !from.length) fail("NOT_FOUND", "Font not found: " + a.replace_font.from, "Use the PostScript name get_text shows for the layers");
+    if (!to || !to.length) fail("NOT_FOUND", "Font not installed: " + a.replace_font.to, "Use a PostScript name from find_fonts");
+  }
+  if (a.consolidate === true) out.consolidated = p.consolidateFootage();
+  if (a.remove_unused === true) out.removed_unused = p.removeUnusedFootage();
+  if (a.reduce_to) { before = p.numItems; (p as any).reduceProject(keep); out.reduced_removed = before - p.numItems; }
+  if (a.replace_font) { (p as any).replaceFont(from![0], to![0]); out.font_replaced = { from: a.replace_font.from, to: a.replace_font.to }; }
+  out.items = p.numItems;
+  return out;
 };
 
 C.delete_item = function (a: Args["delete_item"]) {

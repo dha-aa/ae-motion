@@ -59,9 +59,10 @@ export const TOOL_MAP: [area: string, rows: [tool: string, use: string][]][] = [
   ]],
   ["Project and comps", [
     ["create_comp", "new comp (size, fps, duration, background color)"],
-    ["set_comp", "change comp settings: size, duration, work area, the comp motion-blur switch, renderer"],
+    ["set_comp", "change comp settings: size, duration, work area, the comp motion-blur switch, renderer, guides"],
     ["import_footage", "import files (video, audio, images, sequences, layered PSD/AI as comps) into the project"],
-    ["set_item", "rename, file, label or re-interpret a project item; swap a footage file everywhere"],
+    ["set_item", "rename, file, label, proxy or re-interpret a project item; swap a footage file everywhere"],
+    ["clean_project", "tidy the project: merge duplicate footage, delete unused, keep only some comps, swap a font everywhere"],
     ["delete_item", "delete a project item (refuses used items unless force)"],
     ["open_project", "open a project or a new empty one (replaces the open project)"],
     ["save_project", "save, save as, clean unused footage, keep a numbered snapshot"],
@@ -78,6 +79,7 @@ export const TOOL_MAP: [area: string, rows: [tool: string, use: string][]][] = [
   ]],
   ["Timeline and markers", [
     ["split_layer", "cut layers in two at a time"],
+    ["detect_scenes", "find the cuts in a footage clip: list them, mark them or split it into shots"],
     ["delete_range", "remove a time span from the comp, closing the gap (ripple)"],
     ["insert_time", "open a gap at a time, moving later layers"],
     ["shift_layers", "move whole layers in time by seconds (keys go with them)"],
@@ -110,12 +112,13 @@ export const TOOL_MAP: [area: string, rows: [tool: string, use: string][]][] = [
     ["add_shape_modifier", "trim paths (draw-on), repeater, round corners on a shape group"],
   ]],
   ["Text, shapes, masks and layout", [
-    ["set_text", "change text and its styling, or style part of it (ranges)"],
+    ["set_text", "change text and its styling, or style part of it (ranges: characters, matches or whole paragraphs)"],
     ["text_to_shapes", "turn text into letter-outline shapes"],
     ["add_shape", "add another shape group to a shape layer"],
     ["add_mask", "add a mask (rect, ellipse, polygon, path)"],
     ["set_track_matte", "use one layer as another's matte"],
     ["align_layers", "align and distribute layers by their visible content"],
+    ["essential_graphics", "make a comp a Motion Graphics template: properties as Essential Graphics controls, template name"],
     ["set_anchor", "move the anchor point onto the content (scale or rotate from an edge)"],
   ]],
   ["3D and camera", [

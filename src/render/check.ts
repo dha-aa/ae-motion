@@ -131,3 +131,20 @@ export async function deliver(ffmpeg: string, input: string, output: string, luf
   if (r.code !== 0 || !fs.existsSync(output)) return { ok: false, message: r.out.trim().split("\n").slice(-3).join(" ") };
   return { ok: true };
 }
+
+/**
+ * Hard cuts in a video file between from and to (seconds in the file), for detect_scenes: ffmpeg's scene-change
+ * detector on a small RGB copy of each frame (RGB, not luma: a red to green cut has nearly the same brightness and
+ * luma-based detection missed it). threshold: scdet's score, 0-100 (default 10; lower finds softer cuts).
+ * Resolves with the cut times in file seconds, or null when ffmpeg failed.
+ */
+export async function findCuts(ffmpeg: string, file: string, from: number, to: number, threshold = 10): Promise<number[] | null> {
+  const args = ["-hide_banner", "-nostats", "-ss", String(from), "-to", String(to), "-i", file, "-an", "-sn",
+    "-vf", `scale=320:-2,format=gbrp,scdet=threshold=${threshold}`, "-f", "null", "-"];
+  const r = await run(ffmpeg, args);
+  if (r.code !== 0 && !/scd\.time/.test(r.out)) return null;
+  const times: number[] = [];
+  // with -ss before -i the timestamps start at 0: add from back
+  for (const m of r.out.matchAll(/lavfi\.scd\.time:\s*([\d.]+)/g)) times.push(from + parseFloat(m[1]));
+  return times;
+}

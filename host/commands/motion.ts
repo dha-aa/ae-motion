@@ -718,7 +718,7 @@ function reviewMinText(c: CompItem, minText: number | undefined): number {
 C.review_text = function (a: HostArgs["review_text"]) {
   need(a, ["comp_id"]);
   var c = getComp(a.comp_id), fd = c.frameDuration, minText = reviewMinText(c, a.min_text), issues: Obj[] = [], units: { [layerId: string]: number } = {}, hasUnits = false,
-    out: Obj, i, l: AVLayer, size: number, sc: any, n: number;
+    out: Obj, i, l: AVLayer, size: number, sc: any, n: number, doc: any;
   for (i = 1; i <= c.numLayers; i++) {
     l = c.layer(i) as AVLayer;
     if (layerKind(l) !== "text") continue;
@@ -727,10 +727,14 @@ C.review_text = function (a: HostArgs["review_text"]) {
       if (n) { units[l.id] = n; hasUnits = true; }
     }
     if (!l.enabled || safe(function () { return l.guideLayer; })) continue;
-    try { size = l.property("ADBE Text Properties").property("ADBE Text Document").valueAtTime(l.inPoint, false).fontSize; } catch (e) { size = 0; }
+    try { doc = l.property("ADBE Text Properties").property("ADBE Text Document").valueAtTime(l.inPoint, false); size = doc.fontSize; } catch (e) { doc = null; size = 0; }
     try { sc = tp(l, "ADBE Scale").valueAtTime(l.outPoint - fd, false); } catch (e2) { sc = null; }
     if (size && sc && size * Math.abs(sc[1]) / 100 < minText) {
       issues.push({ type: "small_text", severity: "warn", layer_id: l.id, layer: l.name, size: Math.round(size * Math.abs(sc[1]) / 100), msg: "Text under " + minText + " px is hard to read on a phone" });
+    }
+    // box text that does not fit its box: After Effects cuts the end off (boxOverflow throws on point text)
+    if (doc && safe(function () { return doc.boxText; }) === true && safe(function () { return doc.boxOverflow; }) === true) {
+      issues.push({ type: "text_overflow", severity: "warn", layer_id: l.id, layer: l.name, msg: "Box text does not fit its box: the end is cut off (a bigger box, smaller text or fewer words)" });
     }
   }
   out = { issues: groupIssues(issues, true, {}) };

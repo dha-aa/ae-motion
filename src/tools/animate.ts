@@ -96,7 +96,7 @@ export function registerAnimateTools(r: ToolRegistry): void {
     "Set text and styling on a whole text layer; only the fields you pass change, read back in the result (skipped: what After Effects refused). font: PostScript name (find_fonts). leading turns auto leading off; stroke_color turns the stroke on; horizontal/vertical_scale in percent. box_size resizes box text (point text cannot become box text: add_layer options.box_size). time sets a keyframe. ranges style part of the text after the whole-layer fields (AE 24.3+): match (every occurrence of a string) or start/end (character indexes from 0, end exclusive, default the end). New text clears earlier part styling (ranges_cleared): pass ranges in the same call.",
     {
       layer_id: id("Layer"), time: z.number().min(0).optional().describe("Set a Source Text keyframe at this time (s)"), text: z.string().optional().describe("New text (clears part styling)"), ...TextStyleShape,
-      box_size: Size.optional(), ranges: z.array(TextRange).min(1).optional().describe("Style part of the text: match or start/end, plus style fields"),
+      box_size: Size.optional(), ranges: z.array(TextRange).min(1).optional().describe("Style part of the text: match, start/end or paragraph, plus style fields (paragraph fields restyle the paragraphs it touches)"),
     },
     { idempotent: true },
   );

@@ -44,6 +44,10 @@ function makeWorld({ startShiftsInOut = true, inKeepsDuration = true } = {}) {
     constructor(file, { still = false, alpha = false, frames = 10 } = {}) { super(); if (file) this.name = file.split("/").pop(); this.file = file; this._frames = frames; this.mainSource = new MainSource(still, alpha); this.width = 100; this.height = 100; }
     get frameRate() { return this.mainSource.conformFrameRate; }
     get duration() { return this.mainSource.isStill ? 0 : (this._frames / this.mainSource.conformFrameRate) * this.mainSource.loop; }
+    get hasVideo() { return !this.mainSource.isStill; }
+    // as After Effects (UXP): setting a proxy switches to it; setProxyToNone drops it
+    setProxy(f) { this.proxySource = { file: f }; this.useProxy = true; }
+    setProxyToNone() { this.proxySource = null; this.useProxy = false; }
     replace(f) { this.file = f; this.name = f.split("/").pop(); this.replacedWith = "file"; } // UXP: paths are strings
     replaceWithSequence(f, forceAlpha) { this.file = f; this.name = f.split("/").pop(); this.replacedWith = "sequence"; }
   }
@@ -60,6 +64,16 @@ function makeWorld({ startShiftsInOut = true, inKeepsDuration = true } = {}) {
     get workAreaDuration() { return this._wa[1]; }
     set workAreaDuration(v) { if (this._wa[0] + v > this.duration + 1e-9) throw new Error("work area too long"); this._wa[1] = v; }
     addLayer(name, i, o) { const l = new Layer(this, name, i, o); this._layers.push(l); return l; }
+    // as After Effects 27.1 (UXP): addGuide(orientation, px) takes 0 or 1 (only 1 is vertical: an enum value such as
+    // GuideOrientationType.VERTICAL makes a horizontal guide); read back, a guide reports the enum values
+    get guides() { return this._guides || (this._guides = []); }
+    addGuide(o, pos) { if (typeof pos !== "number") throw new Error("addGuide: parameter 1 is not of the correct type"); this.guides.push({ orientationType: o === 1 ? 14213 : 14212, position: pos, positionType: 14412 }); return this.guides.length - 1; }
+    removeGuide(i) { this.guides.splice(i, 1); }
+    getGuideAsObject(i) { return this.guides[i]; }
+    // Essential Graphics: the newest control is listed first (as After Effects 27.1)
+    get motionGraphicsTemplateControllerCount() { return (this._mgt || []).length; }
+    getMotionGraphicsTemplateControllerName(i) { return this._mgt[i - 1]; }
+    _addControl(name) { (this._mgt || (this._mgt = [])).unshift(name); }
   }
   class Layer {
     constructor(comp, name, i, o) {
@@ -80,7 +94,16 @@ function makeWorld({ startShiftsInOut = true, inKeepsDuration = true } = {}) {
     moveAfter(r) { this.comp._layers.splice(this.index - 1, 1); this.comp._layers.splice(r.index, 0, this); }
     moveToBeginning() { this.comp._layers.splice(this.index - 1, 1); this.comp._layers.unshift(this); }
     moveToEnd() { this.comp._layers.splice(this.index - 1, 1); this.comp._layers.push(this); }
-    property(n) { return n === "ADBE Marker" ? this.marker : undefined; }
+    get timeRemapEnabled() { return false; }
+    property(n) {
+      if (n === "ADBE Marker") return this.marker;
+      if (n === "ADBE Transform Group") {
+        const layer = this, comp = this.comp;
+        const prop = (name, ok) => ({ name, canAddToMotionGraphicsTemplate: (c) => ok && c === comp, addToMotionGraphicsTemplate: (c) => c._addControl(layer.name + " " + name), addToMotionGraphicsTemplateAs: (c, as) => c._addControl(as) });
+        return { name: "Transform", property: (m) => (m === "ADBE Opacity" ? prop("Opacity", true) : undefined), canAddToMotionGraphicsTemplate: () => false };
+      }
+      return undefined;
+    }
     replaceSource(item, fix) { this.source = item; this.fixedExpressions = fix; }
   }
   class Stub {}
@@ -108,12 +131,17 @@ function makeWorld({ startShiftsInOut = true, inKeepsDuration = true } = {}) {
       close(opt) { this.closed = opt; },
       saves: [], save(f) { if (f) this.file = f; this.saves.push(world.items.length); }, // UXP: project.file is a path string
       // as After Effects: removes footage no comp uses and returns how many items went (folders stay)
+      // as After Effects: duplicate imports of one file become one item; the count removed comes back
+      consolidateFootage() { const seen = new Map(); let n = 0; for (const it of [...world.items]) { if (!(it instanceof FootageItem) || !it.file) continue; if (seen.has(it.file)) { world.items = world.items.filter((x) => x !== it); n++; } else seen.set(it.file, it); } return n; },
+      reduceProject(keep) { const before = world.items.length; world.items = world.items.filter((i) => keep.includes(i) || (i instanceof FootageItem && keep.some((c) => c._layers && c._layers.some((l) => l.source === i)))); return before - world.items.length; },
+      replaceFont(from, to) { world.fontSwaps = (world.fontSwaps || []).concat([[from.postScriptName, to.postScriptName]]); },
       removeUnusedFootage() { const unused = world.items.filter((i) => i instanceof FootageItem && i.usedIn.length === 0); world.items = world.items.filter((i) => !unused.includes(i)); return unused.length; },
     },
     beginUndoGroup() {}, endUndoGroup() {},
     // 120 blurs and one glow
     effects: [...Array.from({ length: 120 }, (_, i) => ({ displayName: "Blur " + (i + 1), matchName: "MOCK Blur " + (i + 1), category: "Blur & Sharpen" })), { displayName: "Glow", matchName: "ADBE Glo2", category: "Stylize" }],
     opened: [], open(f) { this.opened.push(f); return {}; },
+    fonts: { getFontsByPostScriptName: (n) => (/^(ArialMT|Georgia)$/.test(n) ? [{ postScriptName: n }] : []) },
     newProjects: 0, newProject() { this.newProjects++; return {}; },
   };
   const ImportAsType = { COMP_CROPPED_LAYERS: 3812, FOOTAGE: 3813, COMP: 3814, PROJECT: 3815 };
@@ -125,6 +153,7 @@ function makeWorld({ startShiftsInOut = true, inKeepsDuration = true } = {}) {
   const ctx = { app, CompItem, FolderItem, FootageItem, TextLayer: Stub, ShapeLayer: Stub, CameraLayer: Stub, LightLayer: Stub, SolidSource: Stub, MarkerValue, console, ImportOptions, ImportAsType, AlphaMode: { STRAIGHT: 5412, IGNORE: 5413, PREMULTIPLIED: 5414 },
     FrameBlendingType: { NO_FRAME_BLEND: 1, FRAME_MIX: 2, PIXEL_MOTION: 3 }, LayerQuality: { BEST: 1, DRAFT: 2, WIREFRAME: 3 },
     BlendingMode: { NORMAL: 5212, ADD: 5220, SCREEN: 5232 }, CloseOptions: { DO_NOT_SAVE_CHANGES: 1, SAVE_CHANGES: 2 },
+    GuideOrientationType: { HORIZONTAL: 14212, VERTICAL: 14213 }, GuidePositionType: { PIXEL: 14412, PERCENTAGE: 14413 },
     File: class { constructor(p) { this.path = p; this.exists = !/missing/.test(p); this.parent = { exists: true }; } } };
   vm.createContext(ctx);
   loadHost(ctx);
@@ -493,6 +522,73 @@ t("save_project clean removes unused footage before saving and says how much", (
   assert.equal(r.removed_footage, 1); assert.ok(!w.world.items.includes(spare)); assert.ok(w.world.items.includes(used));
   assert.deepEqual(w.app.project.saves, [2], "saved after cleaning");
   assert.equal(res(w.call("save_project", {})).removed_footage, undefined);
+});
+
+t("detect_scenes: scene_source maps the footage; markers at the cuts, or one layer per shot", () => {
+  const w = makeWorld();
+  const f = new w.FootageItem("/m/cuts.mp4", { frames: 300 }); w.world.items.push(f);
+  const c = w.comp("Edit"), l = w.layer(c, "clip", 0, 9); l.source = f;
+  const src = res(w.call("scene_source", { layer_id: l.id }));
+  assert.deepEqual([src.path, src.start, src.stretch, src.in, src.out], ["/m/cuts.mp4", 0, 100, 0, 9]);
+  const solid = w.layer(c, "solid", 0, 9);
+  fails(w.call("scene_source", { layer_id: solid.id }), "BAD_ARGS");
+  const still = new w.FootageItem("/m/still.png", { still: true }); w.world.items.push(still); solid.source = still;
+  fails(w.call("scene_source", { layer_id: solid.id }), "BAD_ARGS");
+  // cuts snap to frames; one at the layer's end and a repeat are dropped
+  const m = res(w.call("detect_scenes", { layer_id: l.id, cuts: [3.01, 6, 6, 9], action: "markers" }));
+  assert.deepEqual(m.cuts, [3, 6]); assert.equal(m.markers_added, 2);
+  assert.deepEqual(l.marker.keys.map((k) => [k.t, k.v.comment]), [[3, "Scene 2"], [6, "Scene 3"]]);
+  const sp = res(w.call("detect_scenes", { layer_id: l.id, cuts: [3, 6], action: "split" }));
+  assert.equal(sp.shots, 3);
+  assert.deepEqual(sp.layers.map((x) => [x.in ?? 0, x.out]), [[0, 3], [3, 6], [6, 9]]);
+});
+
+t("set_comp guides: add in px or percent, clear first; listed back", () => {
+  const w = makeWorld();
+  const c = w.comp("Guides");
+  let r = res(w.call("set_comp", { comp_id: c.id, guides: [{ orientation: "horizontal", position: 540 }, { orientation: "vertical", position: 10, unit: "percent" }] }));
+  assert.deepEqual(r.guides, [{ orientation: "horizontal", position: 540, unit: "px" }, { orientation: "vertical", position: 192, unit: "px" }]);
+  r = res(w.call("set_comp", { comp_id: c.id, clear_guides: true, guides: [{ orientation: "vertical", position: 960 }] }));
+  assert.deepEqual(r.guides, [{ orientation: "vertical", position: 960, unit: "px" }]);
+  fails(w.call("set_comp", { comp_id: c.id, guides: [{ orientation: "vertical", position: 140, unit: "percent" }] }), "BAD_ARGS");
+});
+
+t("set_item proxy: set (switches to it), use_proxy, remove; refuses a missing file or no proxy", () => {
+  const w = makeWorld();
+  const f = new w.FootageItem("/m/clip.mov"); w.world.items.push(f);
+  let r = res(w.call("set_item", { item_id: f.id, proxy: "/m/clip_proxy.mov" }));
+  assert.equal(r.proxy, "/m/clip_proxy.mov"); assert.equal(r.use_proxy, true);
+  r = res(w.call("set_item", { item_id: f.id, use_proxy: false })); assert.equal(r.use_proxy, false);
+  r = res(w.call("set_item", { item_id: f.id, proxy: null })); assert.equal(r.proxy, null);
+  fails(w.call("set_item", { item_id: f.id, use_proxy: true }), "BAD_ARGS");
+  fails(w.call("set_item", { item_id: f.id, proxy: "/m/missing.mov" }), "NOT_FOUND");
+});
+
+t("essential_graphics: every property checked first, controls added (named or not), template named", () => {
+  const w = makeWorld();
+  const c = w.comp("Lower third"), l = w.layer(c, "BG", 0, 5);
+  fails(w.call("essential_graphics", { comp_id: c.id, add: [{ layer_id: l.id, path: ["ADBE Transform Group", "ADBE Opacity"] }, { layer_id: l.id, path: ["ADBE Transform Group"] }] }), "BAD_ARGS");
+  assert.equal(c.motionGraphicsTemplateControllerCount, 0, "a bad property adds nothing");
+  const r = res(w.call("essential_graphics", { comp_id: c.id, name: "Lower Third", add: [{ layer_id: l.id, path: ["ADBE Transform Group", "ADBE Opacity"], name: "Fade" }, { layer_id: l.id, path: ["ADBE Transform Group", "ADBE Opacity"] }] }));
+  assert.equal(r.template, "Lower Third"); assert.equal(r.added, 2); assert.deepEqual(r.controls, ["BG Opacity", "Fade"]);
+  const other = w.comp("Other");
+  fails(w.call("essential_graphics", { comp_id: other.id, add: [{ layer_id: l.id, path: ["ADBE Transform Group", "ADBE Opacity"] }] }), "BAD_ARGS");
+});
+
+t("clean_project: consolidate, remove unused, reduce to comps, replace a font; counts what changed", () => {
+  const w = makeWorld();
+  const a = new w.FootageItem("/m/a.mov"), a2 = new w.FootageItem("/m/a.mov"), b = new w.FootageItem("/m/b.mov");
+  w.world.items.push(a, a2, b);
+  const keep = w.comp("Keep"), drop = w.comp("Drop");
+  w.layer(keep, "a", 0, 5).source = a; a.usedIn = [keep];
+  fails(w.call("clean_project", {}), "BAD_ARGS");
+  fails(w.call("clean_project", { replace_font: { from: "NoSuch-Font", to: "Georgia" } }), "NOT_FOUND");
+  let r = res(w.call("clean_project", { consolidate: true, remove_unused: true }));
+  assert.equal(r.consolidated, 1); assert.equal(r.removed_unused, 1); assert.equal(r.items, 3);
+  r = res(w.call("clean_project", { reduce_to: [keep.id], replace_font: { from: "ArialMT", to: "Georgia" } }));
+  assert.equal(r.reduced_removed, 1); assert.deepEqual(w.world.items.map((i) => i.name), ["a.mov", "Keep"]);
+  assert.deepEqual(w.world.fontSwaps, [["ArialMT", "Georgia"]]);
+  assert.ok(!w.world.items.includes(drop));
 });
 
 t("open_project protects unsaved work and closes without a save dialog when discarding", () => {

@@ -1,7 +1,28 @@
 /** Timeline editing and marker tools. Host side: host/commands/timeline.jsx. */
 import { z } from "zod";
-import type { ToolRegistry } from "./registry.js";
+import { AeToolError } from "../errors.js";
+import { findCuts, findFfmpeg } from "../render/check.js";
+import { fromBridge, json, type ToolRegistry } from "./registry.js";
 import { id, Label, LayerIds, Time } from "./schemas.js";
+
+/** scene_source's answer: the layer's footage file and how it maps onto the comp. */
+type SceneSource = { path: string; start: number; stretch: number; in: number; out: number; frame_duration: number };
+
+/**
+ * Cut times in comp seconds from cut times in file seconds: inside the layer (not at its ends), at least minShot
+ * apart and from the ends, in order.
+ */
+export function compCuts(fileTimes: number[], s: SceneSource, minShot: number): number[] {
+  const out: number[] = [];
+  let last = s.in;
+  for (const ft of [...fileTimes].sort((x, y) => x - y)) {
+    const t = s.start + ft * s.stretch / 100;
+    if (t - last < minShot - 1e-9 || s.out - t < minShot - 1e-9) continue;
+    out.push(t);
+    last = t;
+  }
+  return out;
+}
 
 const MarkerTarget = {
   layer_id: z.number().int().optional().describe("Layer id (omit for a comp marker)"),
@@ -13,6 +34,34 @@ export function registerTimelineTools(r: ToolRegistry): void {
     "split_layer",
     "Split layers at a comp time, like Edit > Split Layer (Cmd/Ctrl+Shift+D). Each layer keeps its first part; a copy above it holds the second part. Times snap to whole frames unless snap is false. Fails if the time is outside any layer or a layer is locked, and then changes nothing.",
     { layer_ids: LayerIds, time: Time, snap: z.boolean().optional().describe("Snap the time to a whole frame (default true)") },
+  );
+
+  r.tool(
+    "detect_scenes",
+    "Find the hard cuts in a footage layer's video (scene detection on its file, the part the layer shows) and list them, add a layer marker at each (action markers: \"Scene 2\", ...) or split the layer into one layer per shot (action split). Cut times are comp seconds on whole frames. Needs ffmpeg.",
+    {
+      layer_id: id("Footage layer"), action: z.enum(["list", "markers", "split"]).optional().describe("list (default), markers or split"),
+      sensitivity: z.number().min(1).max(100).optional().describe("Cut score threshold; lower finds softer cuts (default 10)"),
+      min_shot: z.number().min(0).optional().describe("Shortest shot, s: cuts closer than this are dropped (default 0.5)"),
+    },
+    async (a, extra) => {
+      const signal = extra?.mcpReq?.signal;
+      const ffmpeg = findFfmpeg();
+      if (!ffmpeg) throw new AeToolError("UNSUPPORTED", "detect_scenes needs ffmpeg", "Install ffmpeg (macOS: brew install ffmpeg; Windows: winget install ffmpeg), or set AE_MCP_FFMPEG to its path");
+      const src = await r.deps.bridge.run("scene_source", { layer_id: a.layer_id }, undefined, signal);
+      if (!src.ok) return fromBridge(src);
+      const s = src.result as SceneSource;
+      const from = (s.in - s.start) * 100 / s.stretch, to = (s.out - s.start) * 100 / s.stretch;
+      const found = await findCuts(ffmpeg, s.path, Math.max(0, from), to, a.sensitivity ?? 10);
+      if (!found) throw new AeToolError("AE_ERROR", `ffmpeg could not read ${s.path}`, "Check that the file plays; detect_scenes reads the footage file itself");
+      const cuts = compCuts(found, s, a.min_shot ?? 0.5);
+      if ((a.action ?? "list") === "list" || cuts.length === 0) {
+        const fd = s.frame_duration;
+        return json({ cuts: cuts.map((t) => Math.round(t / fd) * fd), shots: cuts.length + 1 });
+      }
+      return fromBridge(await r.deps.bridge.run("detect_scenes", { layer_id: a.layer_id, cuts, action: a.action }, undefined, signal));
+    },
+    { readOnly: false, destructive: false, idempotent: false },
   );
 
   r.bridged(

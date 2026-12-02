@@ -68,12 +68,12 @@ Work on the move happens on the `uxp-migration` branch and is not released until
 
 The UXP version ships as 3.0.0 with the stable After Effects 27.1 release (the plugin's minimum is 27.1.0). Until then `uxp-migration` is held: no merge, no tag. Daily use stays on `main` (CEP) in After Effects 2027; UXP work is tested in After Effects (Beta).
 
-Done on the branch since: `host/` is modern JavaScript (ES2022, TypeScript 7 only; no `File` / `Folder` / `$`, no ES3 lint), and the docs describe the host rules (synchronous, documented UXP API only). Checked: the live tests pass 35/35 in After Effects (Beta) 27.1 on it, and CI passes on Windows, Linux and macOS (`gh workflow run CI --ref uxp-migration`).
+Done on the branch since: `host/` is modern JavaScript (ES2022, TypeScript 7 only; no `File` / `Folder` / `$`, no ES3 lint), and the docs describe the host rules (synchronous, documented UXP API only). Checked: the live tests pass 39/39 in After Effects (Beta) 27.1 on it (35 from 2.28.0 plus detect_scenes, text layout, Essential Graphics and guides, proxies and clean_project), and CI passes on Windows, Linux and macOS (`gh workflow run CI --ref uxp-migration`).
 
 ### Next steps
 
 1. When After Effects 27.1 is out: install with `bash scripts/install.sh` (Adobe's installer accepts the `.ccx`), check the panel under Window > UXP Plugins connects, that everything works with "Allow Scripts to Write Files and Access Network" off, and run the live tests there. Then release 3.0.0 (bump `package.json` and `uxp/plugin/manifest.json`).
 2. The Windows installer: CI runs the tests on Windows (`gh workflow run CI --ref uxp-migration`), but the installer itself has not been run on Windows.
-3. Re-check the mesh material in each new After Effects (Beta).
+3. Re-check Adobe's gaps in each new After Effects (Beta): the mesh material, `exportAsMotionGraphicsTemplate` (then `essential_graphics` could export a `.mogrt`) and `doSceneEditDetection` (`detect_scenes` uses ffmpeg meanwhile).
 
 CEP keeps working on `main` meanwhile; leave a margin before December 2028, when users would otherwise have to turn CEP back on themselves.

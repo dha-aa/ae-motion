@@ -536,6 +536,77 @@ check("preview_frame leaves the undo history and the comp's resolution as they w
   expect(PNG.sync.read(fs.readFileSync(q.path)).width === 960 && compState(comp, false).rf === 4, "previewed at half, left at quarter", q);
 });
 
+// ----- UXP API additions (the uxp-migration branch) -----
+const ffmpegBin = (): string | null => { for (const b of [process.env.AE_MCP_FFMPEG, "/opt/homebrew/bin/ffmpeg", "/usr/local/bin/ffmpeg", "ffmpeg"]) { if (!b) continue; try { execFileSync(b, ["-version"], { stdio: "ignore" }); return b; } catch {} } return null; };
+
+check("detect_scenes finds the cuts in a clip, marks them and splits the layer into shots", async () => {
+  const ff = ffmpegBin();
+  if (!ff) return; // needs ffmpeg, like the tool
+  const tmp = tempFolder(), clip = path.join(tmp.dir, "cuts.mp4");
+  // red, green, blue, a second each: cuts at 1 s and 2 s (red and green have nearly the same brightness)
+  execFileSync(ff, ["-loglevel", "error", "-y", "-f", "lavfi", "-i", "color=c=red:s=640x360:d=1:r=30", "-f", "lavfi", "-i", "color=c=green:s=640x360:d=1:r=30",
+    "-f", "lavfi", "-i", "color=c=blue:s=640x360:d=1:r=30", "-filter_complex", "[0][1][2]concat=n=3:v=1:a=0", "-c:v", "libx264", "-pix_fmt", "yuv420p", clip]);
+  try {
+    const it = await call("import_footage", { path: clip });
+    tmp.items.push(it.id);
+    const l = (await call("add_layer", { comp_id: comp, kind: "footage", options: { item_id: it.id } })).id;
+    const list = await call("detect_scenes", { layer_id: l });
+    expect(list.shots === 3 && near(list.cuts[0], 1) && near(list.cuts[1], 2), "two cuts, at 1 and 2 s", list);
+    await call("detect_scenes", { layer_id: l, action: "markers" });
+    const m = await call("list_markers", { layer_id: l });
+    expect(m.total === 2 && m.markers[0].comment === "Scene 2" && near(m.markers[1].time, 2), "markers Scene 2 and Scene 3 at the cuts", m);
+    const sp = await call("detect_scenes", { layer_id: l, action: "split" });
+    expect(sp.layers.length === 3 && near(sp.layers[1].in, 1) && near(sp.layers[2].in, 2) && near(sp.layers[0].out, 1), "one layer per shot", sp);
+    expect((await callError("detect_scenes", { layer_id: await solid("S") })).code === "BAD_ARGS", "a solid has no video file");
+  } finally { await tmp.done(); }
+});
+
+check("text layout: indents stick, a paragraph range styles one paragraph, box text overflow is reported and reviewed", async () => {
+  const t = (await call("add_layer", { comp_id: comp, kind: "text", options: { text: "Title\nSecond paragraph\nThird", box_size: [900, 500], text_style: { size: 60 } } })).id;
+  const set = await call("set_text", { layer_id: t, left_indent: 50, right_indent: 20, ranges: [{ paragraph: 1, justification: "center", space_before: 30 }] });
+  expect(set.left_indent === 50 && set.right_indent === 20 && set.ranges[0].start === 6, "indents read back; paragraph 1 starts after the first line", set);
+  const g = await call("get_text", { layer_id: t });
+  expect(g.paragraphs === 3 && g.lines === 3 && g.overflow === undefined && g.justification === null, "3 paragraphs; alignment now differs between them; it fits", g);
+  const over = (await call("add_layer", { comp_id: comp, kind: "text", options: { text: "This text is far too long for such a small box at this size", box_size: [300, 80], text_style: { size: 60 } } })).id;
+  expect((await call("get_text", { layer_id: over })).overflow === true, "the small box overflows");
+  const review = await call("review_motion", { comp_id: comp, scene: false, all: true });
+  expect(JSON.stringify(review).includes("text_overflow"), "review_motion warns about it", review);
+  expect((await callError("set_text", { layer_id: t, ranges: [{ paragraph: 9, justification: "left" }] })).code === "BAD_ARGS", "a paragraph that does not exist");
+});
+
+check("essential_graphics adds controls and names the template; set_comp guides add, convert percent and clear", async () => {
+  const t = (await call("add_layer", { comp_id: comp, kind: "text", options: { text: "Headline" } })).id;
+  const s1 = await solid("BG");
+  const eg = await call("essential_graphics", { comp_id: comp, name: "Live Template", add: [{ layer_id: t, path: ["ADBE Text Properties", "ADBE Text Document"], name: "Title" }, { layer_id: s1, path: "opacity" }] });
+  expect(eg.template === "Live Template" && eg.added === 2 && eg.controls.includes("Title") && eg.controls.length === 2, "two controls, one named", eg);
+  expect((await callError("essential_graphics", { comp_id: comp, add: [{ layer_id: s1, path: "ADBE Transform Group" }] })).code === "BAD_ARGS", "a group can't be a control");
+  const g1 = await call("set_comp", { comp_id: comp, guides: [{ orientation: "horizontal", position: 540 }, { orientation: "vertical", position: 10, unit: "percent" }] });
+  expect(JSON.stringify(g1.guides) === JSON.stringify([{ orientation: "horizontal", position: 540, unit: "px" }, { orientation: "vertical", position: 192, unit: "px" }]), "a horizontal guide at 540 and a vertical one at 10% of 1920", g1.guides);
+  const g2 = await call("set_comp", { comp_id: comp, clear_guides: true });
+  expect(g2.guides.length === 0, "cleared", g2.guides);
+});
+
+check("set_item proxy sets, switches and removes a proxy; clean_project consolidates duplicates and replaces a font", async () => {
+  const tmp = tempFolder();
+  const png = new PNG({ width: 16, height: 16 }); png.data.fill(120);
+  fs.writeFileSync(path.join(tmp.dir, "a.png"), PNG.sync.write(png)); fs.writeFileSync(path.join(tmp.dir, "a_proxy.png"), PNG.sync.write(png));
+  try {
+    const a = await call("import_footage", { path: path.join(tmp.dir, "a.png") });
+    tmp.items.push(a.id);
+    const p1 = await call("set_item", { item_id: a.id, proxy: path.join(tmp.dir, "a_proxy.png") });
+    expect(p1.use_proxy === true && /a_proxy\.png$/.test(p1.proxy), "the proxy is set and used", p1);
+    expect((await call("set_item", { item_id: a.id, use_proxy: false })).use_proxy === false, "switched back to the original");
+    expect((await call("set_item", { item_id: a.id, proxy: null })).proxy === null, "removed");
+    const dup = await call("import_footage", { path: path.join(tmp.dir, "a.png") });
+    tmp.items.push(dup.id);
+    const cl = await call("clean_project", { consolidate: true });
+    expect(cl.consolidated >= 1, "the duplicate import was merged", cl);
+    const t = (await call("add_layer", { comp_id: comp, kind: "text", options: { text: "Font swap", text_style: { font: "ArialMT" } } })).id;
+    const fr = await call("clean_project", { replace_font: { from: "ArialMT", to: "Georgia" } });
+    expect(fr.font_replaced?.to === "Georgia" && (await call("get_text", { layer_id: t })).font === "Georgia", "ArialMT became Georgia", fr);
+  } finally { await tmp.done(); }
+});
+
 // ----- server-side features against the real host -----
 check("batch runs several steps with $N references", async () => {
   const r = await call("batch", { steps: [

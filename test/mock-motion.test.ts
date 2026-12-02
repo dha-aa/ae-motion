@@ -494,6 +494,18 @@ t("review_motion reads no TextDocument in its call (After Effects 27.0 crash); r
   assert.deepEqual(s.issues.map((i) => [i.type, i.layer_id, i.size]), [["small_text", small.id, 14]]);
 });
 
+t("review_text warns about box text that does not fit its box (point text and box text that fits: nothing)", () => {
+  const w = makeWorld();
+  const over = w.text("Over", "far too long for the box"), fits = w.text("Fits", "fits"), point = w.text("Point", "point text");
+  const docOf = (l) => l.property("ADBE Text Properties").property("ADBE Text Document");
+  docOf(over).setValue({ text: "far too long for the box", fontSize: 80, boxText: true, boxOverflow: true });
+  docOf(fits).setValue({ text: "fits", fontSize: 80, boxText: true, boxOverflow: false });
+  // as After Effects (UXP): boxOverflow throws on point text
+  docOf(point).setValue(Object.defineProperty({ text: "point text", fontSize: 80, boxText: false }, "boxOverflow", { get() { throw new Error("Text document not of Box document type."); } }));
+  const s = ok(w.call("review_text", { comp_id: 1 }));
+  assert.deepEqual(s.issues.map((i) => [i.type, i.layer_id]), [["text_overflow", over.id]]);
+});
+
 t("a reveal from before 2.8.2 (no unit count): review_text reads its text length, review_motion takes it and reads no TextDocument", () => {
   const w = makeWorld(), l = w.text("Words", "one two three four");
   ok(w.call("text_reveal", { layer_id: l.id, style: "rise", by: "words", time: 1, duration: 0.4, stagger: 0.1 }));

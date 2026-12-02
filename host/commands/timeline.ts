@@ -12,6 +12,39 @@ C.split_layer = function (a: Args["split_layer"]) {
   return { time: t, splits: out };
 };
 
+// detect_scenes, first step (not a tool): the layer's footage file and how its time maps onto the comp. The server
+// finds the cuts in the file with ffmpeg, then calls detect_scenes with them.
+C.scene_source = function (a: HostArgs["scene_source"]) {
+  need(a, ["layer_id"]);
+  var l = getLayer(a.layer_id), src = l.source as any, path = src ? filePath(safe(function () { return src.file; })) : null;
+  if (!(src instanceof FootageItem) || !path) fail("BAD_ARGS", "Layer " + l.id + " is not a footage layer with a file", "detect_scenes reads a video file: pass a footage layer (get_comp lists kinds)");
+  if (src.hasVideo !== true || safe(function () { return src.mainSource.isStill; }) === true) fail("BAD_ARGS", "Layer " + l.id + "'s footage has no moving picture", "Pass a layer of video footage");
+  if (l.timeRemapEnabled === true) fail("UNSUPPORTED", "Layer " + l.id + " has time remapping on", "Turn time remapping off, or find the cuts on a copy without it");
+  if (!(l.stretch > 0)) fail("UNSUPPORTED", "Layer " + l.id + " plays backwards (stretch " + l.stretch + ")", "Find the cuts on a forward copy");
+  return { path: path, start: l.startTime, stretch: l.stretch, in: l.inPoint, out: l.outPoint, frame_duration: l.containingComp.frameDuration };
+};
+
+// detect_scenes, second step: the cut times (comp seconds) the server found, as layer markers or a split per shot.
+C.detect_scenes = function (a: HostArgs["detect_scenes"]) {
+  need(a, ["layer_id", "cuts", "action"]);
+  var l = getLayer(a.layer_id), comp = l.containingComp, ts: number[] = [], i, t, m, cur: AVLayer, parts: AVLayer[] = [];
+  for (i = 0; i < a.cuts.length; i++) {
+    t = snapT(comp, a.cuts[i]);
+    if (t > l.inPoint + EPS && t < l.outPoint - EPS && (!ts.length || t > ts[ts.length - 1] + EPS)) ts.push(t);
+  }
+  if (a.action === "markers") {
+    m = l.property("ADBE Marker");
+    for (i = 0; i < ts.length; i++) m.setValueAtTime(ts[i], new MarkerValue("Scene " + (i + 2)));
+    return { cuts: ts, shots: ts.length + 1, markers_added: ts.length };
+  }
+  if (a.action !== "split") fail("BAD_ARGS", "action must be list, markers or split");
+  assertUnlocked([l]);
+  cur = l; parts.push(cur);
+  // each split leaves the first part on cur and returns the rest, which the next cut splits again
+  for (i = 0; i < ts.length; i++) { cur = splitAt(cur, ts[i]) as AVLayer; parts.push(cur); }
+  return { cuts: ts, shots: parts.length, layers: parts.map(function (p) { return layerTiming(p); }) };
+};
+
 C.shift_layers = function (a: Args["shift_layers"]) {
   need(a, ["layer_ids", "offset_seconds"]);
   var ls = pickLayers(a.layer_ids), out = [], i;

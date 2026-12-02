@@ -29,6 +29,10 @@ interface HostArgs {
   review_text: { comp_id: number; min_text?: number };
   /** reveal_units: review_text's text lengths by layer id, for reveals from before 2.8.2 (no unit count of their own). */
   review_motion: Args["review_motion"] & { reveal_units?: { [layerId: string]: number } };
+  /** detect_scenes' first step: the layer whose footage file the server scans. */
+  scene_source: { layer_id: number };
+  /** cuts: comp seconds the server found; action markers or split (list stays on the server). */
+  detect_scenes: { layer_id: number; cuts: number[]; action: "markers" | "split" };
 }
 
 // Members the After Effects 22.0 declarations lack: newer APIs (feature-checked before use) and undocumented ones.
@@ -49,3 +53,7 @@ declare var FontCapsOption: { FONT_NORMAL_CAPS: number; FONT_SMALL_CAPS: number;
 declare var FontBaselineOption: { [name: string]: number };
 interface FontObject { familyName: string; styleName: string; postScriptName: string }
 interface Application { fonts?: { allFonts: FontObject[][]; getFontsByPostScriptName(name: string): FontObject[] | undefined } }
+
+// After Effects 26.5+ guides (set_comp guides; addGuide takes a GuideOptions object).
+declare var GuideOrientationType: { HORIZONTAL: number; VERTICAL: number };
+declare var GuidePositionType: { PIXEL: number; PERCENTAGE: number };

@@ -19,7 +19,18 @@ Moves ae-motion from Adobe's CEP to UXP (a major version: After Effects 2027 / 2
 - `render_start` uses the aerender of After Effects (Beta) when the Beta is the one running.
 - Unexpected errors carry the place in the code they came from (a stack frame) in the hint.
 
+### Added (from After Effects' UXP API)
+- `detect_scenes`: find the hard cuts in a footage clip (ffmpeg scene detection on its file, the part the layer shows) and list them, mark them ("Scene 2", ...) or split the layer into one layer per shot.
+- `essential_graphics`: make a comp a Motion Graphics template: add layer properties as Essential Graphics controls (named or not) and name the template.
+- `clean_project`: merge duplicate imports, delete unused footage, keep only some comps and what they use, or swap a font in every text layer, with counts of what changed.
+- `set_comp` `guides` / `clear_guides`: layout guides in px or percent. `set_item` `proxy` / `use_proxy`: a lighter stand-in file to work with.
+- `set_text` ranges can be a whole `paragraph` and set paragraph alignment, indents and spacing; `get_text` reports `paragraphs`, `lines` and `overflow` (box text that doesn't fit); `review_motion` warns about box text that overflows its box.
+
+### Fixed
+- `set_text` `left_indent` / `right_indent` were silently ignored (After Effects calls them startIndent / endIndent); they now apply.
+
 ### Known gaps
+- Exporting a `.mogrt` file: After Effects (Beta) 27.1's scripting can't (the export fails), so `essential_graphics` sets the template up and the export stays in the Essential Graphics panel.
 - Mesh layers (`add_layer` `kind: mesh`): the colour and material can't be set, because After Effects (Beta) 27.1's UXP API can't reach the mesh material. The mesh is still made, and the result has a `note` saying so.
 
 ## 2.28.0 — 2026-12-02

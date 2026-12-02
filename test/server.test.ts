@@ -35,6 +35,8 @@ function handle(cmd: string, args: Json): Json | null {
   if (cmd === "run_jsx") return { ok: true, result: { result: "x".repeat(30000) } }; // a read over CHARACTER_LIMIT
   if (cmd === "get_text" && args.layer_id === 777) return { ok: false, error: { code: "NOT_FOUND", message: "No text: " + "y".repeat(30000), hint: "Use get_comp" } };
   if (cmd === "add_layer") return { ok: true, result: { id: 42, name: args.options?.name ?? "L" } };
+  if (cmd === "scene_source") return args.layer_id === 50 ? { ok: true, result: { path: "/m/cuts.mp4", start: 2, stretch: 200, in: 2, out: 12, frame_duration: 1 / 30 } } : { ok: false, error: { code: "BAD_ARGS", message: "Layer is not a footage layer with a file" } };
+  if (cmd === "detect_scenes") return { ok: true, result: { cuts: args.cuts, action: args.action } };
   if (cmd === "delete_layer" && args.layer_id === 13) return { ok: false, error: { code: "NOT_FOUND", message: "No layer with id 13", hint: "Use get_comp" } };
   if (cmd === "prepare_render") {
     if (!prepareOk) return { ok: false, error: { code: "BAD_ARGS", message: "Project has never been saved" } };
@@ -75,7 +77,7 @@ fs.writeFileSync(fake, `#!/bin/bash\necho $$ > ${DIR}/aerender.pid\necho "$@" > 
 
 // a fake ffmpeg: a probe sees video and audio, the check finds black 2-4 s, deliver writes its output (last argument)
 const fakeFf = path.join(DIR, "ffmpeg");
-fs.writeFileSync(fakeFf, `#!/bin/bash\necho "$@" >> ${DIR}/ffmpeg.calls\nlast="\${@: -1}"\nif [ "$last" = "-" ]; then echo "[blackdetect] black_start:2 black_end:4 black_duration:2" >&2; exit 0; fi\nif [ "$#" -le 3 ]; then echo "  Duration: 00:00:04.00, start" >&2; echo "  Stream #0:0: Video: h264" >&2; echo "  Stream #0:1: Audio: aac" >&2; exit 1; fi\nprintf mp4 > "$last"; exit 0\n`, { mode: 0o755 });
+fs.writeFileSync(fakeFf, `#!/bin/bash\necho "$@" >> ${DIR}/ffmpeg.calls\nlast="\${@: -1}"\nif echo "$@" | grep -q scdet; then echo "[scdet] lavfi.scd.score: 50.0, lavfi.scd.time: 1" >&2; echo "[scdet] lavfi.scd.score: 40.0, lavfi.scd.time: 1.2" >&2; echo "[scdet] lavfi.scd.score: 45.0, lavfi.scd.time: 4.5" >&2; exit 0; fi\nif [ "$last" = "-" ]; then echo "[blackdetect] black_start:2 black_end:4 black_duration:2" >&2; exit 0; fi\nif [ "$#" -le 3 ]; then echo "  Duration: 00:00:04.00, start" >&2; echo "  Stream #0:0: Video: h264" >&2; echo "  Stream #0:1: Audio: aac" >&2; exit 1; fi\nprintf mp4 > "$last"; exit 0\n`, { mode: 0o755 });
 
 function startServer(extraEnv: Record<string, string> = {}) {
   const p = spawn("node", [SERVER], {
@@ -535,6 +537,19 @@ const results: [name: string, pass: boolean, detail?: string][] = [];
   const [lost, lostErr] = await body("render_status", { job_id: "gone" });
   results.push(["H: an unknown render job is NOT_FOUND with a hint about server restarts", lostErr && lost.error?.code === "NOT_FOUND" && /restart/.test(lost.error?.hint ?? ""), JSON.stringify(lost)]);
 
+  // detect_scenes: the host maps the layer to its file, ffmpeg finds cuts (file seconds), the server maps them to comp
+  // time through start and stretch and drops one closer than min_shot; list stays on the server
+  calls.length = 0;
+  const [sceneList] = await body("detect_scenes", { layer_id: 50 });
+  results.push(["H: detect_scenes lists the cuts in comp time (start + stretch), one too close dropped; nothing else sent", JSON.stringify(sceneList.cuts) === "[4,11]" && sceneList.shots === 3 && calls.join(",") === "scene_source", JSON.stringify([sceneList, calls])]);
+  calls.length = 0;
+  const [sceneMark] = await body("detect_scenes", { layer_id: 50, action: "markers", min_shot: 0.1 });
+  results.push(["H: detect_scenes markers sends the cuts to the host", calls.join(",") === "scene_source,detect_scenes" && received.detect_scenes?.action === "markers" && JSON.stringify(received.detect_scenes?.cuts) === "[4,4.4,11]", JSON.stringify([sceneMark, received.detect_scenes])]);
+  const ffArgs = fs.readFileSync(path.join(DIR, "ffmpeg.calls"), "utf8").trim().split("\n").pop() ?? "";
+  results.push(["H: detect_scenes scans only the part the layer shows (file 0 to 5 s), in RGB", / -ss 0 -to 5 -i \/m\/cuts\.mp4 /.test(ffArgs) && /format=gbrp,scdet=threshold=10/.test(ffArgs), ffArgs]);
+  const [notFootage, notFootageErr] = await body("detect_scenes", { layer_id: 51 });
+  results.push(["H: detect_scenes on a layer without a file is the host's error", notFootageErr && notFootage.error?.code === "BAD_ARGS", JSON.stringify(notFootage)]);
+
   // a schema failure is a tool error in ae-motion's format (isError, BAD_ARGS, a hint), not the SDK's raw text
   calls.length = 0;
   const [badArgs, badArgsErr] = await body("set_layer", { layer_id: "abc", colour: 1 });
@@ -698,7 +713,7 @@ const results: [name: string, pass: boolean, detail?: string][] = [];
   const ccInit = await cc.call("initialize", { protocolVersion: "2024-11-05", capabilities: {}, clientInfo: { name: "claude-code", version: "2" } });
   cc.p.stdin.write(JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }) + "\n");
   const ccNames = await listNames(cc);
-  results.push(["I: Claude Code is shown every tool (no load_tools, no hidden-tools note)", ccNames.length === 79 && ccNames.includes("camera_move") && !ccNames.includes("load_tools") && !/not listed yet/.test((ccInit.result as Json | undefined)?.instructions ?? ""), String(ccNames.length)]);
+  results.push(["I: Claude Code is shown every tool (no load_tools, no hidden-tools note)", ccNames.length === 82 && ccNames.includes("camera_move") && !ccNames.includes("load_tools") && !/not listed yet/.test((ccInit.result as Json | undefined)?.instructions ?? ""), String(ccNames.length)]);
 
   // the motion guide: Claude Code reads the instructions, so its guide leaves out what they already say
   const guideOf = async (srv: { call: typeof s.call }): Promise<string> => ((await srv.call("prompts/get", { name: "motion-guide" })).result as Json | undefined)?.messages?.[0]?.content?.text ?? "";

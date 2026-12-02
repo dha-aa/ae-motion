@@ -251,6 +251,15 @@ interface Args {
     seed?: number;
     remove?: boolean;
   };
+  clean_project: {
+    consolidate?: boolean;
+    remove_unused?: boolean;
+    reduce_to?: number[];
+    replace_font?: {
+      from: string;
+      to: string;
+    };
+  };
   copy_animation: {
     from_layer_id: number;
     path: string | (string | number)[];
@@ -288,6 +297,12 @@ interface Args {
     layer_ids?: number[];
     shorten_comp?: boolean;
     move_markers?: boolean;
+  };
+  detect_scenes: {
+    layer_id: number;
+    action?: "list" | "markers" | "split";
+    sensitivity?: number;
+    min_shot?: number;
   };
   duck_music: {
     music_layer_id: number;
@@ -340,6 +355,15 @@ interface Args {
       continuous?: boolean;
       roving?: boolean;
     })[];
+  };
+  essential_graphics: {
+    comp_id: number;
+    add?: ({
+      layer_id: number;
+      path: string | (string | number)[];
+      name?: string;
+    })[];
+    name?: string;
   };
   find_effects: {
     query: string;
@@ -585,6 +609,12 @@ interface Args {
     shutter_phase?: number;
     frame_blending?: boolean;
     renderer?: string;
+    guides?: ({
+      orientation: "horizontal" | "vertical";
+      position: number;
+      unit?: "px" | "percent";
+    })[];
+    clear_guides?: boolean;
   };
   set_expression: {
     layer_id?: number;
@@ -603,6 +633,8 @@ interface Args {
     alpha?: "straight" | "premultiplied" | "ignore";
     file?: string;
     sequence?: boolean;
+    proxy?: string | null;
+    use_proxy?: boolean;
   };
   set_keyframes: {
     layer_id: number;
@@ -726,10 +758,11 @@ interface Args {
     space_before?: number;
     space_after?: number;
     box_size?: number[];
-    ranges?: {
+    ranges?: ({
       start?: number;
       end?: number;
       match?: string;
+      paragraph?: number;
       font?: string;
       size?: number;
       color?: number[];
@@ -745,7 +778,13 @@ interface Args {
       stroke_width?: number;
       stroke?: boolean;
       fill?: boolean;
-    }[];
+      justification?: "left" | "center" | "right" | "justify" | "justify_center" | "justify_right" | "justify_all";
+      first_line_indent?: number;
+      left_indent?: number;
+      right_indent?: number;
+      space_before?: number;
+      space_after?: number;
+    })[];
   };
   set_track_matte: {
     layer_id: number;

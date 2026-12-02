@@ -7,7 +7,7 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const { findFfmpeg, checkMedia, deliver } = await import(pathToFileURL(path.join(ROOT, "dist", "render", "check.js")).href);
+const { findFfmpeg, checkMedia, deliver, findCuts } = await import(pathToFileURL(path.join(ROOT, "dist", "render", "check.js")).href);
 const results: [name: string, pass: boolean, msg?: string][] = [];
 const errText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 const t = async (name: string, fn: () => Promise<void>): Promise<void> => { try { await fn(); results.push([name, true]); } catch (e) { results.push([name, false, errText(e)]); } };
@@ -59,6 +59,18 @@ await t("a small move on a plain frame is not frozen; a held frame is", async ()
   execFileSync(ff, ["-loglevel", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=640x360:r=30:d=1", "-vf", "tpad=stop_mode=clone:stop_duration=3", "-c:v", "libx264", held]);
   ok((await checkMedia(ff, small)).frozen.length === 0, "small move read as frozen");
   ok((await checkMedia(ff, held)).frozen.length === 1, "held frame not found");
+});
+
+await t("findCuts finds hard cuts, also between colours of the same brightness, only inside the window asked for", async () => {
+  const cuts = path.join(tmp, "cuts.mp4");
+  // red, green, blue, a second each: red and green have nearly the same luma, which a luma-only detector missed
+  execFileSync(ff, ["-loglevel", "error", "-y", "-f", "lavfi", "-i", "color=c=red:s=320x180:d=1:r=30", "-f", "lavfi", "-i", "color=c=green:s=320x180:d=1:r=30",
+    "-f", "lavfi", "-i", "color=c=blue:s=320x180:d=1:r=30", "-filter_complex", "[0][1][2]concat=n=3:v=1:a=0", "-c:v", "libx264", "-pix_fmt", "yuv420p", cuts]);
+  const all = await findCuts(ff, cuts, 0, 3);
+  ok(Array.isArray(all) && all.length === 2 && Math.abs(all[0] - 1) < 0.05 && Math.abs(all[1] - 2) < 0.05, "cuts " + JSON.stringify(all));
+  const late = await findCuts(ff, cuts, 1.5, 3);
+  ok(Array.isArray(late) && late.length === 1 && Math.abs(late[0] - 2) < 0.05, "window " + JSON.stringify(late));
+  ok((await findCuts(ff, path.join(tmp, "missing.mp4"), 0, 3)) === null, "a missing file is null");
 });
 
 await t("a clean audio-only file reports no issues", async () => {

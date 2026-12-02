@@ -65,13 +65,15 @@ export function registerProjectTools(r: ToolRegistry): void {
 
   r.bridged(
     "set_comp",
-    "Change comp settings; only the fields you pass change. work_area must fit inside the comp. motion_blur and frame_blending are the comp switches the layer switches need to render; shutter_angle default 180.",
+    "Change comp settings; only the fields you pass change. work_area must fit inside the comp. motion_blur and frame_blending are the comp switches the layer switches need to render; shutter_angle default 180. guides adds layout guides (clear_guides removes the old ones first); the result lists them.",
     {
       comp_id: id("Comp"), name: z.string().optional().describe("Comp name"), width: dimension().optional().describe("px"), height: dimension().optional().describe("px"),
       fps: fps().optional().describe("Frames per second"), duration: z.number().positive().optional().describe("Seconds"), bg_color: Color.optional(), pixel_aspect: z.number().positive().optional().describe("Pixel aspect ratio (1 = square)"),
       work_area: z.strictObject({ start: z.number().min(0).optional(), duration: z.number().positive().optional() }).optional().describe("{start, duration} in seconds, inside the comp"),
       motion_blur: z.boolean().optional().describe("Comp motion blur switch (layers need theirs too)"), shutter_angle: z.number().min(0).max(720).optional().describe("Motion blur shutter angle, degrees (default 180)"), shutter_phase: z.number().min(-360).max(360).optional().describe("Motion blur shutter phase, degrees"), frame_blending: z.boolean().optional().describe("Comp frame blending switch (layers need theirs too)"),
       renderer: z.string().optional().describe("3D renderer name; an unknown one lists those installed"),
+      guides: z.array(z.strictObject({ orientation: z.enum(["horizontal", "vertical"]).describe("horizontal: a line across, at a y; vertical: at an x"), position: z.number().describe("px from the top / left, or percent with unit"), unit: z.enum(["px", "percent"]).optional().describe("Default px") })).optional().describe("Guides to add"),
+      clear_guides: z.boolean().optional().describe("Remove the comp's guides first"),
     },
     { idempotent: true },
   );
@@ -88,12 +90,24 @@ export function registerProjectTools(r: ToolRegistry): void {
 
   r.bridged(
     "set_item",
-    "Change a project item (comp, footage or folder): name, comment, label (0-16), folder (null: top level); footage interpretation (fps, loop, alpha); file swaps the footage's file for every layer that uses it (sequence: file is a sequence's first frame).",
+    "Change a project item (comp, footage or folder): name, comment, label (0-16), folder (null: top level); footage interpretation (fps, loop, alpha); file swaps the footage's file for every layer that uses it (sequence: file is a sequence's first frame); proxy sets a lighter stand-in file to work with (renders still use the original unless use_proxy).",
     {
       item_id: id("Item"), name: z.string().optional().describe("New name"), comment: z.string().optional().describe("Item comment"), label: z.number().int().min(0).max(16).optional().describe("Label color (0 none)"),
       folder: FolderRef.nullable().optional().describe("Folder id or top-level folder name; null: top level"), ...InterpretShape, file: z.string().optional().describe("New file for this footage (every layer using it changes)"), sequence: z.boolean().optional().describe("file is the first frame of an image sequence"),
+      proxy: z.string().nullable().optional().describe("A smaller stand-in file to work with (null removes it)"), use_proxy: z.boolean().optional().describe("Work with the proxy (true) or the original (false)"),
     },
-    { paths: ["file"], idempotent: true },
+    { paths: ["file", "proxy"], idempotent: true },
+  );
+
+  r.bridged(
+    "clean_project",
+    "Tidy the project; each option runs only when passed, and the result counts what it changed. consolidate merges duplicate imports of the same file into one item; remove_unused deletes footage no comp uses; reduce_to keeps only these comps and what they use (everything else is deleted); replace_font swaps one font for another in every text layer.",
+    {
+      consolidate: z.boolean().optional().describe("Merge duplicate footage items"), remove_unused: z.boolean().optional().describe("Delete footage no comp uses"),
+      reduce_to: z.array(id("Comp")).min(1).optional().describe("Keep only these comps and what they use"),
+      replace_font: z.strictObject({ from: z.string().describe("PostScript name in use"), to: z.string().describe("PostScript name to use instead") }).optional().describe("Swap a font in every text layer"),
+    },
+    { idempotent: false },
   );
 
   r.bridged(

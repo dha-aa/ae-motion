@@ -36,9 +36,15 @@ class Prop {
 // styles every character, a getter reads the first one; characterRange(start, end) reads undefined where the range is
 // mixed and throws outside the text; new text takes the first character's style everywhere (part styling is lost);
 // superscript is read-only on a range.
-const CHAR_ATTRS = ["font", "fontSize", "fillColor", "applyFill", "strokeColor", "strokeWidth", "applyStroke", "fauxBold", "fauxItalic", "tracking", "baselineShift", "horizontalScale", "verticalScale", "fontCapsOption"];
+// UXP (After Effects 27.1): paragraph attributes are set through a characterRange too (they reach every paragraph the
+// range touches; modelled per character); paragraphRange(i, j) only gives the character span; the indents are
+// startIndent / endIndent (writing leftIndent does nothing); boxOverflow reads true when box text does not fit and
+// throws on point text.
+const CHAR_ATTRS = ["font", "fontSize", "fillColor", "applyFill", "strokeColor", "strokeWidth", "applyStroke", "fauxBold", "fauxItalic", "tracking", "baselineShift", "horizontalScale", "verticalScale", "fontCapsOption",
+  "justification", "firstLineIndent", "startIndent", "endIndent", "spaceBefore", "spaceAfter"];
 function makeDoc(text, style) {
-  const base = { fontCapsOption: 0, horizontalScale: 1, verticalScale: 1, baselineShift: 0, fauxItalic: false, applyStroke: false, strokeWidth: 1, fillColor: [1, 1, 1], ...style };
+  const base = { fontCapsOption: 0, horizontalScale: 1, verticalScale: 1, baselineShift: 0, fauxItalic: false, applyStroke: false, strokeWidth: 1, fillColor: [1, 1, 1],
+    justification: 1, firstLineIndent: 0, startIndent: 0, endIndent: 0, spaceBefore: 0, spaceAfter: 0, ...style };
   const doc = { _chars: [], _text: "" };
   const fill = (n, st) => { doc._chars = Array.from({ length: n }, () => ({ ...st })); };
   Object.defineProperty(doc, "text", { enumerable: true, get: () => doc._text, set(v) { const first = { ...(doc._chars[0] || base) }; doc._text = v; fill(v.length, first); } });
@@ -47,7 +53,14 @@ function makeDoc(text, style) {
   }
   doc.text = text;
   // TextDocument values are copies: changes reach the layer only through setValue
-  doc._clone = () => { const c = makeDoc("", base); c._text = doc._text; c._chars = doc._chars.map((x) => ({ ...x })); return c; };
+  doc._clone = () => { const c = makeDoc("", base); c._text = doc._text; c._chars = doc._chars.map((x) => ({ ...x })); c._box = doc._box; return c; };
+  // paragraphs end at a line break (After Effects stores "\r")
+  const paras = () => { const out = []; let st = 0; for (let i = 0; i < doc._text.length; i++) if (doc._text[i] === "\r" || doc._text[i] === "\n") { out.push([st, i + 1]); st = i + 1; } out.push([st, doc._text.length]); return out; };
+  Object.defineProperty(doc, "paragraphCount", { get: () => paras().length });
+  Object.defineProperty(doc, "composedLineCount", { get: () => paras().length });
+  doc.paragraphRange = (i, j) => { const p = paras(); if (i < 0 || j > p.length || i >= j) throw new Error("Paragraph index range is outside of TextDocument bounds."); return { characterStart: p[i][0], characterEnd: p[j - 1][1] }; };
+  Object.defineProperty(doc, "boxText", { get: () => !!doc._box });
+  Object.defineProperty(doc, "boxOverflow", { get() { if (!doc._box) throw new Error("Text document not of Box document type."); return doc._box.overflow === true; } });
   doc.characterRange = (s, e) => {
     if (e === -1) e = doc._text.length;
     if (s < 0 || e > doc._text.length || s > e) throw new Error("Character index range is outside of TextDocument bounds.");
@@ -424,6 +437,39 @@ t("set_text ranges fail before anything changes; new text reports ranges_cleared
   assert.equal(r.ranges_cleared, true);
   assert.equal(layer.doc._chars[4].fontSize, 50, "new text takes the first character's style");
   assert.equal(ok(w.call("set_text", { layer_id: id, text: "four" })).ranges_cleared, undefined, "nothing to clear");
+});
+
+t("set_text indents reach startIndent / endIndent (leftIndent / rightIndent do nothing)", () => {
+  const w = makeWorld();
+  const id = ok(w.call("add_layer", { comp_id: 1, kind: "text", options: { text: "Indented" } })).id;
+  const r = ok(w.call("set_text", { layer_id: id, left_indent: 50, right_indent: 20, first_line_indent: 30 }));
+  assert.deepEqual([r.left_indent, r.right_indent, r.first_line_indent], [50, 20, 30]);
+  const ch = w.comp._layers.find((x) => x.id === id).doc._chars[0];
+  assert.deepEqual([ch.startIndent, ch.endIndent, ch.firstLineIndent], [50, 20, 30]);
+});
+
+t("set_text paragraph ranges style one whole paragraph, paragraph fields included; get_text counts paragraphs", () => {
+  const w = makeWorld();
+  const id = ok(w.call("add_layer", { comp_id: 1, kind: "text", options: { text: "One\rTwo two\rThree" } })).id;
+  const r = ok(w.call("set_text", { layer_id: id, ranges: [{ paragraph: 1, justification: "center", space_before: 20, left_indent: 10, color: [1, 0, 0] }] }));
+  assert.deepEqual(plain(r.ranges), [{ start: 4, end: 12, text: "Two two\r" }]);
+  const doc = w.comp._layers.find((x) => x.id === id).doc, ch = (i) => doc._chars[i];
+  assert.deepEqual([ch(5).justification, ch(5).spaceBefore, ch(5).startIndent], [2, 20, 10]);
+  assert.deepEqual([ch(0).justification, ch(13).spaceBefore], [1, 0], "the other paragraphs keep theirs");
+  assert.deepEqual(plain(ch(5).fillColor), [1, 0, 0]);
+  const g = ok(w.call("get_text", { layer_id: id }));
+  assert.deepEqual([g.paragraphs, g.lines, g.overflow], [3, 3, undefined]);
+  assert.equal(w.call("set_text", { layer_id: id, ranges: [{ paragraph: 3, justification: "left" }] }).error.code, "BAD_ARGS");
+  assert.equal(w.call("set_text", { layer_id: id, ranges: [{ paragraph: 0, match: "One" }] }).error.code, "BAD_ARGS");
+});
+
+t("get_text says when box text overflows its box (point text never does)", () => {
+  const w = makeWorld();
+  const id = ok(w.call("add_layer", { comp_id: 1, kind: "text", options: { text: "Too long for its box" } })).id;
+  const layer = w.comp._layers.find((x) => x.id === id);
+  assert.equal(ok(w.call("get_text", { layer_id: id })).overflow, undefined, "point text: boxOverflow throws, nothing reported");
+  layer.doc._box = { overflow: true };
+  assert.equal(ok(w.call("get_text", { layer_id: id })).overflow, true);
 });
 
 t("set_text ranges need characterRange (After Effects 24.3+)", () => {

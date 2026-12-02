@@ -201,3 +201,26 @@ C.add_layer_style = function (a: Args["add_layer_style"]) {
   if ((l as AVLayer).threeDLayer) out.warning = STYLED_3D_NOTE;
   return out;
 };
+
+C.essential_graphics = function (a: Args["essential_graphics"]) {
+  need(a, ["comp_id"]);
+  var c: any = getComp(a.comp_id), props: any[] = [], i, item, l, p, n, names: string[] = [];
+  if (typeof c.getMotionGraphicsTemplateControllerName !== "function") fail("UNSUPPORTED", "Essential Graphics scripting is not available in this After Effects version", "Update After Effects");
+  // check every property first, so a bad one adds nothing
+  for (i = 0; i < (a.add || []).length; i++) {
+    item = a.add![i];
+    l = getLayer(item.layer_id);
+    if (l.containingComp.id !== c.id) fail("BAD_ARGS", "add[" + i + "]: layer " + l.id + " is not in comp " + c.id, "Essential Graphics controls come from the comp's own layers");
+    p = resolvePath<any>(l, item.path);
+    if (typeof p.canAddToMotionGraphicsTemplate !== "function" || p.canAddToMotionGraphicsTemplate(c) !== true) fail("BAD_ARGS", "add[" + i + "]: " + l.name + " > " + p.name + " can't be an Essential Graphics control", "Source text, colors, checkboxes, sliders, positions, opacity and similar single properties can; groups can't");
+    props.push(p);
+  }
+  for (i = 0; i < props.length; i++) {
+    if (a.add![i].name) props[i].addToMotionGraphicsTemplateAs(c, a.add![i].name);
+    else props[i].addToMotionGraphicsTemplate(c);
+  }
+  if (has(a, "name")) c.motionGraphicsTemplateName = a.name;
+  n = c.motionGraphicsTemplateControllerCount || 0;
+  for (i = 1; i <= n; i++) names.push(String(c.getMotionGraphicsTemplateControllerName(i)));
+  return { template: c.motionGraphicsTemplateName || null, controls: names, added: props.length };
+};

@@ -92,12 +92,14 @@ export const TextStyleShape = {
   first_line_indent: z.number().optional().describe("px"), left_indent: z.number().optional().describe("px"), right_indent: z.number().optional().describe("px"),
   space_before: z.number().optional().describe("Space above each paragraph px"), space_after: z.number().optional().describe("Space below each paragraph px"),
 };
-/** set_text ranges: character styling for part of the text (AE 24.3+ characterRange). */
-const { font, size, color, tracking, baseline_shift, horizontal_scale, vertical_scale, faux_bold, faux_italic, all_caps, small_caps, stroke_color, stroke_width, stroke, fill } = TextStyleShape;
+/** set_text ranges: styling for part of the text (characterRange): characters, and the paragraphs a range touches. */
+const { font, size, color, tracking, baseline_shift, horizontal_scale, vertical_scale, faux_bold, faux_italic, all_caps, small_caps, stroke_color, stroke_width, stroke, fill, justification, first_line_indent, left_indent, right_indent, space_before, space_after } = TextStyleShape;
 export const TextRange = z.strictObject({
   start: z.number().int().min(0).optional().describe("First character, from 0"), end: z.number().int().min(0).optional().describe("Character after the last (default: the end)"),
   match: z.string().min(1).optional().describe("Style every occurrence of this text"),
+  paragraph: z.number().int().min(0).optional().describe("Style this whole paragraph (from 0; paragraphs end at line breaks)"),
   font, size, color, tracking, baseline_shift, horizontal_scale, vertical_scale, faux_bold, faux_italic, all_caps, small_caps, stroke_color, stroke_width, stroke, fill,
+  justification, first_line_indent, left_indent, right_indent, space_before, space_after,
 });
 // Advertised by reference to set_text (writing the fields out again would cost ~1,200 characters in add_layer) but
 // validated strictly against them, like ShapeRef.

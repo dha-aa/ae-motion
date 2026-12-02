@@ -8,7 +8,8 @@
 var TEXT_NUM: { [field: string]: string } = {
   size: "fontSize", tracking: "tracking", leading: "leading", baseline_shift: "baselineShift",
   stroke_width: "strokeWidth",
-  first_line_indent: "firstLineIndent", left_indent: "leftIndent", right_indent: "rightIndent",
+  // TextDocument calls them startIndent / endIndent; leftIndent / rightIndent were ignored without an error
+  first_line_indent: "firstLineIndent", left_indent: "startIndent", right_indent: "endIndent",
   space_before: "spaceBefore", space_after: "spaceAfter", tsume: "tsume"
 };
 var TEXT_BOOL: { [field: string]: string } = {
@@ -127,8 +128,16 @@ function styledRuns(doc: any): Obj {
 type RangeArg = NonNullable<Args["set_text"]["ranges"]>[number];
 
 // The [start, end) spans a range argument covers in text; fails (before anything changes) when it covers none.
-function rangeSpans(r: RangeArg, text: string, idx: number): number[][] {
-  var out: number[][] = [], at = 0, n = text.length, s, e, where = "ranges[" + idx + "]";
+function rangeSpans(r: RangeArg, text: string, idx: number, doc: any): number[][] {
+  var out: number[][] = [], at = 0, n = text.length, s, e, where = "ranges[" + idx + "]", count, pr;
+  if (has(r, "paragraph")) {
+    if (has(r, "match") || has(r, "start") || has(r, "end")) fail("BAD_ARGS", where + ": pass paragraph, match or start/end, only one", "paragraph styles one whole paragraph (from 0)");
+    count = safe(function () { return doc.paragraphCount; });
+    if (typeof count !== "number" || typeof doc.paragraphRange !== "function") fail("UNSUPPORTED", "Styling a paragraph needs After Effects' paragraph ranges (UXP)", "Use start/end around the paragraph instead");
+    if (r.paragraph >= count) fail("BAD_ARGS", where + ": paragraph " + r.paragraph + " does not exist (the text has " + count + ", from 0)", "Paragraphs are separated by line breaks; get_text says how many there are");
+    pr = doc.paragraphRange(r.paragraph, r.paragraph + 1);
+    return [[pr.characterStart, pr.characterEnd]];
+  }
   if (has(r, "match")) {
     if (has(r, "start") || has(r, "end")) fail("BAD_ARGS", where + ": pass match or start/end, not both", "match styles every occurrence; for one of them pass its start/end (get_text ranges shows the indexes)");
     while ((at = text.indexOf(r.match, at)) !== -1) { out.push([at, at + r.match.length]); at += r.match.length; }
@@ -161,12 +170,26 @@ function styleRange(cr: any, r: RangeArg, skipped: Obj, where: string): void {
   if (has(r, "all_caps") || has(r, "small_caps")) {
     put("caps", function () { cr.fontCapsOption = (r.all_caps === true) ? FontCapsOption.FONT_ALL_CAPS : ((r.small_caps === true) ? FontCapsOption.FONT_SMALL_CAPS : FontCapsOption.FONT_NORMAL_CAPS); });
   }
+  // paragraph fields apply to every paragraph the range touches
+  if (r.justification) {
+    if (!TEXT_JUST.hasOwnProperty(r.justification)) fail("BAD_ARGS", where + ".justification must be left, center, right, justify, justify_center, justify_right or justify_all");
+    put("justification", function () { cr.justification = (ParagraphJustification as any)[TEXT_JUST[r.justification!]]; });
+  }
+  if (has(r, "first_line_indent")) put("first_line_indent", function () { cr.firstLineIndent = r.first_line_indent; });
+  if (has(r, "left_indent")) put("left_indent", function () { cr.startIndent = r.left_indent; });
+  if (has(r, "right_indent")) put("right_indent", function () { cr.endIndent = r.right_indent; });
+  if (has(r, "space_before")) put("space_before", function () { cr.spaceBefore = r.space_before; });
+  if (has(r, "space_after")) put("space_after", function () { cr.spaceAfter = r.space_after; });
 }
 
 C.get_text = function (a: Args["get_text"]) {
   need(a, ["layer_id"]);
-  var prop = textProp(a), doc = has(a, "time") ? prop.valueAtTime(a.time, false) : prop.value, o = readText(doc), runs: Obj, k;
+  var prop = textProp(a), doc = has(a, "time") ? prop.valueAtTime(a.time, false) : prop.value, o = readText(doc), runs: Obj, k, n;
   if (mixedStyle(doc)) { runs = styledRuns(doc); for (k in runs) { if (runs.hasOwnProperty(k)) o[k] = runs[k]; } }
+  // layout: paragraphs (ranges can style one by its index), lines as set, and box text that does not fit its box
+  n = safe(function () { return doc.paragraphCount; }); if (typeof n === "number") o.paragraphs = n;
+  n = safe(function () { return doc.composedLineCount; }); if (typeof n === "number") o.lines = n;
+  if (safe(function () { return doc.boxText; }) === true && safe(function () { return doc.boxOverflow; }) === true) o.overflow = true;
   return o;
 };
 
@@ -228,7 +251,7 @@ C.set_text = function (a: Args["set_text"]) {
   // new text drops every part style (After Effects keeps the first character's); unchanged text keeps them
   if (has(a, "text") && a.text !== String(doc.text)) { cleared = mixedStyle(doc); doc.text = a.text; }
   // resolve every range against the final text before anything changes
-  if (a.ranges) { for (i = 0; i < a.ranges.length; i++) spans.push(rangeSpans(a.ranges[i], String(doc.text), i)); }
+  if (a.ranges) { for (i = 0; i < a.ranges.length; i++) spans.push(rangeSpans(a.ranges[i], String(doc.text), i, doc)); }
   if (a.font) doc.font = a.font;
   if (a.color) { doc.fillColor = [a.color[0], a.color[1], a.color[2]]; doc.applyFill = true; }
   if (a.stroke_color) { doc.strokeColor = [a.stroke_color[0], a.stroke_color[1], a.stroke_color[2]]; doc.applyStroke = true; }

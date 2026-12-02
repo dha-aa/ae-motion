@@ -4,9 +4,20 @@
  */
 import { z } from "zod";
 import type { ToolRegistry } from "./registry.js";
-import { Anchor, id, LayerIds, Pt, ShapeLayerSpec, Time, Value } from "./schemas.js";
+import { Anchor, id, LayerIds, PropPath, Pt, ShapeLayerSpec, Time, Value } from "./schemas.js";
 
 export function registerDesignTools(r: ToolRegistry): void {
+  r.bridged(
+    "essential_graphics",
+    "Make a comp a Motion Graphics template: add layer properties as Essential Graphics controls (add: layer_id, path, optional control name; source text, colors, checkboxes, sliders, positions, opacity and the like), and name the template. Every property is checked before any is added. Returns the template name and its controls in order.",
+    {
+      comp_id: id("Comp"),
+      add: z.array(z.strictObject({ layer_id: id("Layer"), path: PropPath, name: z.string().min(1).optional().describe("Control name (default: After Effects' own)") })).min(1).optional().describe("Properties to add as controls"),
+      name: z.string().min(1).optional().describe("Template name"),
+    },
+    { idempotent: false },
+  );
+
   r.bridged(
     "align_layers",
     "Align and/or distribute 2D layers by their visible content, like the Align panel. to: comp (default), selection (box around the layers) or layer (to_layer_id). margin insets from the target's edges. distribute spaces centers evenly between the outermost two (3+ layers). Animated positions keep their motion. Bounds measured at time (default 0). 3D layers are refused. Returns the new bounds.",
