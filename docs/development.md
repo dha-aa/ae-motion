@@ -14,7 +14,7 @@ npm start            # run the server on stdio (normally your MCP client launche
 
 | Script | Does |
 |---|---|
-| `build:host` | `scripts/host-args.ts` (generate `host/args.d.ts` from the tool schemas), TypeScript 5.9 compiles `host/` to ES5 in `build/host/`, then `scripts/build-host.ts` wraps it with `uxp/host-prelude.js` into `uxp/plugin/host.js` |
+| `build:host` | `scripts/host-args.ts` (generate `host/args.d.ts` from the tool schemas), TypeScript 7 compiles `host/` to ES2022 in `build/host/`, then `scripts/build-host.ts` wraps it with `uxp/host-prelude.js` into `uxp/plugin/host.js` |
 | `build:server` | TypeScript 7 compiles `src/` into `dist/` |
 | `clean` | remove `dist/` and `build/` |
 
@@ -39,21 +39,20 @@ refuse only when you have uncommitted changes), so After Effects would run the r
 |---|---|---|
 | `src/` | TypeScript, compiled by `tsc` (TypeScript 7) to `dist/` | The published entry point (`bin`, MCP client configs) is `dist/index.js`; `tsc` also type-checks. |
 | `test/`, `scripts/`, `.claude/skills/run-ae-motion/driver.ts` | TypeScript, run directly by Node | Node 22.18+ strips types at load time, so there is no build step. Only erasable syntax is allowed (no `enum`, `namespace` or `constructor(public x)`), imports use the `.ts` extension, and type-only imports use `import type`; `tsconfig.tools.json` enforces this and type-checks them (`npm run typecheck`). The mock-DOM tests (`test/mock-*.test.ts`) are `// @ts-nocheck`: their After Effects fakes are deliberately loose. |
-| `host/**/*.ts` | TypeScript, type-checked by TypeScript 7 (`tsconfig.host.json`), compiled to ES5 by TypeScript 5.9 (`tsconfig.host-emit.json`) to `build/host/` | Runs in the UXP plugin. Written to the ExtendScript rules it was made for (moving it to modern JavaScript is a later step), checked against the After Effects 22.0 API, the ES3 standard library (`types-for-adobe`) and the server's own tool schemas (`host/args.d.ts`), then wrapped with `uxp/host-prelude.js` into one `uxp/plugin/host.js` by `scripts/build-host.ts`. See below. |
+| `host/**/*.ts` | TypeScript, type-checked by TypeScript 7 (`tsconfig.host.json`) and compiled to ES2022 (`tsconfig.host-emit.json`) to `build/host/` | Runs in the UXP plugin. Checked against the After Effects 22.0 DOM declarations (`types-for-adobe`), the ES2022 library and the server's own tool schemas (`host/args.d.ts`), then wrapped with `uxp/host-prelude.js` into one `uxp/plugin/host.js` by `scripts/build-host.ts`. See below. |
 | `uxp/host-prelude.js`, `uxp/plugin/*.js` | JavaScript | Loaded by After Effects' UXP runtime as they are, without a build step (the prelude goes to the top of `host.js`). Only Adobe's documented UXP API. |
 
 ### Host TypeScript (`host/*.ts`)
 
-- **Build:** `npm run build:host` compiles with `tsconfig.host-emit.json` (to `build/host/`, gitignored) and then runs `scripts/build-host.ts`, which takes the compiled `.js` for every `.ts` entry in `MODULES`. The ES3 lint in `test/static-checks.ts` runs on that compiled output.
-- **Two TypeScript versions:** TypeScript 7 removed ES5 output, so the host is compiled by TypeScript 5.9, installed as the `typescript-es5` package (`npm:typescript@~5.9.3`); TypeScript 7 (`typescript`) does all type checking, the host's included (`npm run typecheck`), and compiles `src/`. Both packages install a `tsc` command and only one wins `node_modules/.bin/tsc`, so the npm scripts call each by path (`node node_modules/typescript/bin/tsc`, `node node_modules/typescript-es5/bin/tsc`); don't use a bare `tsc` or `npx tsc`.
-- **Types:** After Effects 22.0 (the manifest minimum). APIs added later, and the few the declarations miss, are declared in `host/env.d.ts` (optional when newer, so the feature check is enforced: `setTrackMatte`, `app.fonts`, `FontCapsOption`, `trackMatteLayer`; plus `app.path` (absent in UXP), `Project.dirty`, `JSON`, `UXP_HOST`). The standard library is ES3: `map`, `forEach` and other ES5+ runtime APIs are compile errors, while `const` / `let`, arrows and template strings are lowered by `tsc`. Spread, destructuring, `for...of`, classes and async compile to helper functions (and break the build's duplicate-name check), so don't use them.
+- **Build:** `npm run build:host` compiles with `tsconfig.host-emit.json` (to `build/host/`, gitignored) and then runs `scripts/build-host.ts`, which takes the compiled `.js` for every `.ts` entry in `MODULES` (without the `"use strict"` TypeScript adds to each).
+- **Types:** the After Effects 22.0 DOM declarations from `types-for-adobe` (the UXP API has the same object model), read with `noResolve` so their ExtendScript library (an ES3 JavaScript with `File`, `Folder` and `$`) stays out; the standard library is ES2022. APIs added later, and the few the declarations miss, are declared in `host/env.d.ts` (optional when newer, so the feature check is enforced: `setTrackMatte`, `app.fonts`, `FontCapsOption`, `trackMatteLayer`; plus `Project.dirty` and the prelude's `pathExists`).
 - **Arguments:** every command is `C.<tool> = function (a: Args["<tool>"])`. `host/args.d.ts` is generated from the server's tool schemas (`scripts/host-args.ts`, run by `npm run build`; `test/static-checks.ts` fails when it is stale), so a renamed or retyped argument breaks the host's type check instead of silently reading `undefined`. Commands the server calls with other arguments (`preview_frame`'s `output_path`, `prepare_render`) are typed in `HostArgs` in `host/env.d.ts`.
 - **Narrowing:** `has(o, k)` is a type guard and `need(a, names)` an assertion function, so after `if (has(a, "time"))` `a.time` is a number, and a typo in a field name is a compile error. A check TypeScript can't follow (a boolean computed earlier) takes a `!`.
 - **Property trees:** what `property("ADBE ...")` returns depends on the match name, so `host/env.d.ts` makes it `any`; give the variable the type the path leads to when it matters (`resolvePath<PropertyGroup>(l, path)`, `Prop` = `Property<any>`). Layers, comps, items, keys and every helper's parameters are strictly typed. `getLayer` returns `AVLayer`, the kind nearly every command needs; code that may meet a camera or light checks `instanceof` or reads through `safe()`.
 - **One global scope:** files are scripts (no imports or exports), all wrapped in the same closure, so every top-level name is shared across `host/` and with the After Effects declarations. Interfaces with a colliding name **merge silently** (a `Bounds` interface merged with ScriptUI's): prefix type names (`LayerBounds`, `Affine`).
 - **Casts:** cast an operand (`(l as AVLayer).threeDLayer`, `it as Pt2s`), not a whole expression: TypeScript keeps parentheses around a cast expression, and the code should read the same compiled.
 - The type definitions are not perfect: they omit `Error.message` (the declarations only list `description`).
-- **UXP differences** are handled once, in `uxp/host-prelude.js` and two helpers (`aeFile` / `filePath` in `host/core/util.ts` for paths): `app`, the classes and the enums come from `require("aftereffects")`, `KeyframeEase` influence is 0-1 in its constructor, `instanceof` matches only the exact class, paths are strings, `fs` has no synchronous `mkdir`. The full list is in [host/CLAUDE.md](../host/CLAUDE.md).
+- **UXP differences** are handled once, in `uxp/host-prelude.js`: `app`, the classes and the enums come from `require("aftereffects")`, `KeyframeEase` influence is 0-1 in its constructor, `instanceof` matches only the exact class, `pathExists` checks files. Paths go to After Effects as strings (`filePath` in `host/core/util.ts` reads them back); `fs` has no synchronous `mkdir`, so the server creates folders. The full list is in [host/CLAUDE.md](../host/CLAUDE.md).
 
 ## Adding a tool
 
@@ -90,7 +89,7 @@ A tool has two halves with the same name: a schema on the server and a command i
    ```
 
    - `Args["set_layer_color"]` appears once `npm run build` regenerates `host/args.d.ts` from step 1's schema.
-   - **ES3 output** (see below). Validate before you change anything.
+   - Synchronous, documented UXP API only ([Host rules](#host-rules)). Validate before you change anything.
    - Raise errors with `fail(code, message, hint)`; give a hint that tells the model what to do next.
    - Return plain JSON (copy After Effects arrays with `copyArr`).
    - If the command changes nothing undoable, add it to `READONLY` in `host/dispatch.ts`.
@@ -104,16 +103,15 @@ A tool has two halves with the same name: a schema on the server and a command i
 
 `npm test` fails if the server's tool list and the host's commands drift apart.
 
-## ExtendScript rules
+## Host rules
 
-`host/` was written for ExtendScript, an ES3 engine, and still keeps its rules (the UXP plugin runs it as modern JavaScript, so this is now a style the lint enforces, until the host moves to modern JavaScript). `host/` is TypeScript compiled to ES5 syntax, so:
+`host/` is TypeScript compiled to ES2022 and run by the UXP plugin's JavaScript engine, so modern syntax and library methods are fine. What to keep in mind:
 
-- `const` / `let`, arrow functions and template strings are fine (lowered). No spread, destructuring, `for...of`, classes or async: they need helper functions.
-- No ES5+ library methods (compile errors with the ES3 library types): `forEach`, `map`, `filter`, `reduce`, `some`, `every`, `Object.keys`, `Array.isArray`, `.trim()`, `.includes()`, `.startsWith()`, `.endsWith()`, `.padStart()`, `.repeat()`.
-- No `Array.prototype.indexOf`. `String.prototype.indexOf` is fine; the static check lists every `indexOf` so you can confirm each one is on a string.
-- The existing code declares `var`s at the top of each function (function scope is the only scope ExtendScript has; `const` / `let` compile to `var`).
-
-`test/static-checks.ts` lints the compiled output for these, comments included, and reports `build/host/<file>:<line>`.
+- **Synchronous:** the plugin calls `dispatch` and sends what it returns, so no `async` / `await` or promises in commands. After Effects' UXP API is synchronous too (`saveFrameToPng` returns a DeferredCall whose `wait()` blocks).
+- **Documented API only:** `require("aftereffects")` (through the prelude's globals) and the shared UXP modules; never Adobe's private `dva*` modules.
+- **Paths are strings:** pass them to After Effects as they are; `pathExists` checks one; folders are created by the server.
+- **One scope:** all files share the closure, so top-level names are unique across `host/` and `uxp/host-prelude.js`.
+- The code written for ExtendScript (ae-motion 2.x) still declares `var`s at the top of functions and avoids ES5+ methods in places; new code doesn't have to.
 
 ## After Effects quirks
 
@@ -138,7 +136,7 @@ Use semantic versioning: a breaking change (a removed or renamed tool or argumen
 
 | File | Checks |
 |---|---|
-| `static-checks.ts` | `uxp/plugin/host.js` is up to date and parses; one version in `package.json`, the plugin manifest and `host.js`; ES3 lint of `host/`; every schema is a `z.strictObject` and every argument has a description; `tools/list` matches the host commands; `host/args.d.ts` matches the schemas; `EXPECTED_TOOLS` |
+| `static-checks.ts` | `uxp/plugin/host.js` is up to date and parses; one version in `package.json`, the plugin manifest and `host.js`; every schema is a `z.strictObject` and every argument has a description; `tools/list` matches the host commands; `host/args.d.ts` matches the schemas; `EXPECTED_TOOLS` |
 | `mock-host.test.ts` | (every `mock-*` file loads the UXP `host.js` through `test/load-host.ts`, the fake DOM standing in for `require("aftereffects")`) Layer, timeline (split, delete/insert time, align to markers, trim comp), comp, marker, item and replace-source commands against a fake After Effects DOM |
 | `mock-camera.test.ts` | Camera maths, moves, rigs, shake, look-at, 3D layers, lights, linking and 3D views against a fake DOM; effect dropdowns and parameter errors |
 | `mock-shapes.test.ts` | Path values from shape specs, the ellipse vertex order, get_keyframes round trips, comp motion blur |

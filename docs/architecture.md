@@ -16,7 +16,7 @@ Three processes cooperate. The MCP server never touches After Effects directly; 
 | Piece | Source | Runs in | Job |
 |---|---|---|---|
 | MCP server | `src/` (TypeScript, built to `dist/`) | Node 22.18+, launched by the MCP client | Tool schemas, validation, path sandbox, the bridge (`WsBridge`), render jobs, preview wait, updates |
-| UXP plugin | `uxp/plugin/main.js`, `index.html`, `manifest.json` | After Effects' UXP runtime (27.0+) | Connects to every server, proves the token, serial command queue, status UI, token meter, Update button |
+| UXP plugin | `uxp/plugin/main.js`, `index.html`, `manifest.json` | After Effects' UXP runtime (27.1+) | Connects to every server, proves the token, serial command queue, status UI, token meter, Update button |
 | Host commands | `host/` plus `uxp/host-prelude.js`, built to `uxp/plugin/host.js` | the plugin, through `require("aftereffects")` | The actual After Effects DOM work |
 
 ## Repository layout
@@ -41,7 +41,7 @@ src/                        MCP server (TypeScript)
     aerender.ts             find aerender; find the file it actually wrote
     manager.ts              RenderManager: background aerender jobs
 
-host/                       TypeScript compiled to ES5 (still written to the ExtendScript rules), one closure once built
+host/                       TypeScript compiled to ES2022, one closure once built (with uxp/host-prelude.js)
   args.d.ts                 GENERATED: each command's argument types, from the server's tool schemas
   env.d.ts                  declarations: the command table, newer AE APIs, HostArgs
   core/                     shared helpers: util, lookup, describe, keys, shapes, timing, vector, scene3d, layout
@@ -51,7 +51,7 @@ host/                       TypeScript compiled to ES5 (still written to the Ext
 uxp/
   host-prelude.js           what ExtendScript provided as globals, from require("aftereffects") (top of host.js)
   plugin/                   the UXP plugin that gets installed into After Effects
-    manifest.json           manifest v5: After Effects 27.0+, WebSocket to localhost 47700-47719, file access
+    manifest.json           manifest v5: After Effects 27.1+, WebSocket to localhost 47700-47719, file access
     index.html, main.js     status UI, the bridge client, the command queue, the Update button
     sha256.js               SHA-256 for the handshake (UXP has no crypto.subtle)
     host.js                 GENERATED from uxp/host-prelude.js and host/ by scripts/build-host.ts (gitignored)

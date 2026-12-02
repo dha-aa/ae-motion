@@ -35,7 +35,7 @@ cat <<EOF
 
 Done.$([ "$PLUGIN_OK" = 1 ] || printf '\nThe plugin is NOT installed yet: double-click %s to install it.' "$HERE/build/ae-motion-mcp.ccx")
 
-1. Restart After Effects (2027 / 27.0 or later), then open Window > UXP Plugins > AE Motion MCP and keep it open
+1. Restart After Effects (2027 / 27.1 or later), then open Window > UXP Plugins > AE Motion MCP and keep it open
    (dock it). It says "connected" once your AI client has started the MCP server.
    node "$HERE/scripts/check.ts" --ae then says what, if anything, is still missing.
 2. Other MCP clients: run node "$HERE/dist/index.js" as a stdio server.

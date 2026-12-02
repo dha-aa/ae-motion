@@ -1,28 +1,19 @@
 // Ambient declarations for the host scripts (types only; nothing is emitted).
 
-/** TypeScript utility type the After Effects declarations use; noLib leaves it out. */
-type Extract<T, U> = T extends U ? T : never;
-type NonNullable<T> = T extends null | undefined ? never : T;
 
 /** The command table, created by the wrapper in scripts/build-host.ts: C.<name>(args) for every bridged tool. */
 declare var C: { [command: string]: (a?: any) => any };
 
-/** Array-like values After Effects returns (property values, collections); the ES3 library has no ArrayLike. */
-interface ArrayLike<T> { readonly length: number; readonly [n: number]: T }
 
 /** A property or group reached by a path of match names: what it is depends on the path, so call sites cast. */
 type PropNode = Property<any> | PropertyGroup | MaskPropertyGroup | Layer;
 /** A property value as JSON carries it: number, string, boolean or a number array. */
 type Json = number | string | boolean | null | Json[] | { [key: string]: Json };
 
-/** Set (true) by the UXP prelude (uxp/host-prelude.js); undeclared in ExtendScript. aeFile / filePath use it. */
-declare var UXP_HOST: boolean | undefined;
+/** uxp/host-prelude.js: whether a file or folder exists (UXP's fs). */
+declare function pathExists(path: string): boolean;
 
-// Missing from the After Effects 22.0 declarations (types-for-adobe), present in After Effects (not in UXP).
-interface Application { /** The After Effects install folder. */ path: Folder | undefined }
 
-/** JSON: native in UXP (the ES3 library types used for host/ have none). */
-declare var JSON: { parse(text: string): any; stringify(value: any, replacer?: any, space?: string | number): string };
 
 // What property() returns depends on the match name or index (a property, a group, a mask...), which the declarations
 // can't know, so it is "any" here (this overload comes first) and call sites use the result as what the path leads to.

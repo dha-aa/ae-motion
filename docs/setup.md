@@ -20,7 +20,7 @@ configuration, security, troubleshooting, updates and uninstalling.
 
 ## Requirements
 
-- After Effects 2027 (27.0) or later, on macOS or Windows (its UXP API is what the plugin uses), with the Creative Cloud app (it brings Adobe's plugin installer)
+- After Effects 2027 (27.1) or later, on macOS or Windows (its UXP API is what the plugin uses), with the Creative Cloud app (it brings Adobe's plugin installer)
 - Node.js 22.18 or later (the build and tests run TypeScript directly through Node's type stripping). Check with `node --version`. Install the LTS from [nodejs.org](https://nodejs.org), or `brew install node` (macOS, Homebrew) or `winget install -e --id OpenJS.NodeJS.LTS` (Windows).
 - git, so the panel's Update button can update. Check with `git --version`. macOS: `xcode-select --install` or `brew install git`; Windows: `winget install -e --id Git.Git` or [git-scm.com](https://git-scm.com).
 - An MCP client such as Claude Code or Claude Desktop
@@ -34,7 +34,7 @@ Installing with an agent ([INSTALL.md](../INSTALL.md)) checks all of these and, 
 The installer:
 
 1. Runs `npm install && npm run build`, which produces the server (`dist/`) and the plugin's host commands (`uxp/plugin/host.js`), then checks the built server starts (`scripts/check.ts`), so a broken build fails the install instead of the first tool call.
-2. Packages the After Effects plugin (`uxp/plugin`) as `build/ae-motion-mcp.ccx` and installs it with Adobe's plugin installer, the Unified Plugin Installer Agent that comes with the Creative Cloud app (`scripts/install-plugin.ts`). After Effects 27.0 loads it only with the beta feature "UXP Plugins and 3rd Party Developer Tools" on (it is on in After Effects (Beta)); the CEP panel of ae-motion 2.x is left in place. If Adobe's installer is missing or refuses, the installer says so: double-click the `.ccx` to install it through Creative Cloud.
+2. Packages the After Effects plugin (`uxp/plugin`) as `build/ae-motion-mcp.ccx` and installs it with Adobe's plugin installer, the Unified Plugin Installer Agent that comes with the Creative Cloud app (`scripts/install-plugin.ts`). After Effects 27.0 loaded third-party UXP plugins only with its beta feature "UXP Plugins and 3rd Party Developer Tools" on (it is on in After Effects (Beta)), so the plugin needs 27.1; the CEP panel of ae-motion 2.x is left in place. If Adobe's installer is missing or refuses, the installer says so: double-click the `.ccx` to install it through Creative Cloud.
 3. Writes `~/.ae-motion-mcp/install.json` (the repo folder and your `PATH`) for the panel's Update button.
 4. Registers the server with **Claude Desktop** (adds `ae-motion` to `claude_desktop_config.json`, keeping your other servers and settings; restart Claude Desktop) and **Claude Code** (user scope, so it works in every project). It keeps an `env` you added to an existing entry, skips a client that isn't installed, and never touches a config file that isn't valid JSON. Set `AE_MCP_REGISTER=0` to skip this step (`AE_MCP_REGISTER=0 bash scripts/install.sh`).
 
@@ -79,7 +79,7 @@ To set [environment variables](#configuration), add an `env` object next to `arg
 
 ## The panel
 
-**Window > UXP Plugins > AE Motion MCP** (After Effects 2027 / 27.0 or later). Keep it open; docking it in a workspace makes it load on startup.
+**Window > UXP Plugins > AE Motion MCP** (After Effects 2027 / 27.1 or later). Keep it open; docking it in a workspace makes it load on startup.
 
 A UXP plugin can't accept connections, so the MCP server listens: each server process listens on `127.0.0.1` (port 47700, or the next free port up to 47719) and writes its port and a random token to `~/.ae-motion-mcp/servers/<pid>.json`. The panel checks that folder every second and connects to every server in it (Claude Code and Claude Desktop each run one). If the panel is closed, every tool returns `BRIDGE_DOWN` after a few seconds.
 
@@ -124,7 +124,7 @@ All settings are environment variables on the MCP server process.
 |---|---|
 | `BRIDGE_DOWN`: After Effects is not connected | The panel isn't open. Open **Window > UXP Plugins > AE Motion MCP** and keep it open; its Bridge line says `connected` once it has found the server. |
 | `BRIDGE_DOWN`: After Effects disconnected | After Effects quit or crashed, or the panel was closed, during the call. Reopen it, then inspect state before retrying (the message says whether the command had started). |
-| The panel isn't in the **Window > UXP Plugins** menu | After Effects is older than 2027 (27.0), or the plugin isn't installed: re-run the installer (or double-click `build/ae-motion-mcp.ccx`), then fully restart After Effects. |
+| The panel isn't in the **Window > UXP Plugins** menu | After Effects is older than 27.1, or the plugin isn't installed: re-run the installer (or double-click `build/ae-motion-mcp.ccx`), then fully restart After Effects. |
 | The panel stays at "waiting for the MCP server" | No MCP server is running (start your AI client, or check it lists `ae-motion`), or `~/.ae-motion-mcp/servers/` can't be written by your user. |
 | `FORBIDDEN`: path outside the allowed folders | Add the folder to `AE_MCP_ALLOWED_DIRS`. |
 | `FORBIDDEN`: `run_jsx` is disabled | Set `AE_MCP_ALLOW_JSX=1` in the server's environment. |

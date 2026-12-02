@@ -6,7 +6,7 @@ that incident. How-to material (setup, adding a tool step by step) is in
 [docs/development.md](docs/development.md), the After Effects quirks in [host/CLAUDE.md](host/CLAUDE.md); this file
 is what must be true before a change ships.
 
-**Before anything else:** read `CLAUDE.md`, `host/CLAUDE.md` (the After Effects quirks), the "ExtendScript rules"
+**Before anything else:** read `CLAUDE.md`, `host/CLAUDE.md` (the After Effects quirks), the "Host rules"
 section of `docs/development.md`, and the code you are changing. Search for an existing tool or option before adding one.
 
 ## New here? Start here
@@ -48,19 +48,16 @@ npm test            # builds, then runs every test; no After Effects needed
 
 ## 2. Host code (`host/`)
 
-1. **ES3 output.** `host/` was written for ExtendScript (an ES3 engine) and is still TypeScript compiled to ES5 syntax to those rules, although the UXP plugin runs it as modern JavaScript (moving it to modern JavaScript is a later step on `uxp-migration`). `const` / `let` / arrows /
-   template strings are lowered and fine; spread, destructuring, `for...of`, classes and async need helpers and are
-   not. ES5+ library methods are type errors (the ES3 library types). The lint in `npm test` checks the compiled
-   output: no `Array.prototype.indexOf`, no `...` or backticks even in comments (comments are copied into the built host).
-   Commands take `a: Args["<tool>"]` (generated, never edit `host/args.d.ts`); type parameters, don't reach for `any`
-   except for property trees (`property()` results).
-2. **No Java reserved words as names**: `long`, `int`, `char`, `byte`, `short`, `float`, `double`, `final`, `native`,
-   `goto`, `boolean`, `abstract`, `volatile`, `transient`, `synchronized`, `throws`. *Incident: a variable named
-   `long` made After Effects refuse the whole `host.jsx`; the old code kept running and every test of the new code
-   "failed" for no visible reason.*
-3. **Test flags with `=== true`, never by truthiness.** ExtendScript objects inherit `watch`, `unwatch` and `toSource`
-   from `Object.prototype`, so `if (o.watch)` is always true. *Incident: every character got a watch.*
-4. **Read-only commands never add layers, effects or expressions**, not even temporarily. Compute in ExtendScript.
+1. **Modern JavaScript, synchronous.** `host/` is TypeScript compiled to ES2022 and run by the UXP plugin. Commands
+   must stay synchronous (no `async` / `await`, no promises): the plugin calls `dispatch` and sends what it returns.
+   Use only Adobe's documented UXP API; what differs from ExtendScript is handled in `uxp/host-prelude.js` (see
+   `host/CLAUDE.md`). Commands take `a: Args["<tool>"]` (generated, never edit `host/args.d.ts`); type parameters,
+   don't reach for `any` except for property trees (`property()` results) and path arguments passed to After Effects.
+2. **One shared scope.** Every host file is wrapped in the same closure, so top-level names must be unique across
+   `host/` and the prelude (the build fails on a duplicate).
+3. **Test flags with `=== true`, never by truthiness.** A flag arrives as JSON; a truthy string or object must not
+   switch it on. *Incident (ExtendScript, where every object inherited `watch`): every character got a watch.*
+4. **Read-only commands never add layers, effects or expressions**, not even temporarily. Compute in the host.
    *Incident: a "read-only" review check added a probe layer with expressions to a 211-layer 3D comp and crashed
    After Effects.*
 5. **Every mutating command is one undo group** (`host/dispatch.ts`); read-only commands are listed in `READONLY`.
@@ -160,7 +157,7 @@ release. The maintainer merges (step 4) and releases (steps 2 and 5).
 ### Pre-merge checklist
 
 - [ ] General design, no use-case tool; asked first if large
-- [ ] ES3 clean, no reserved-word names, flags tested `=== true`, read-only stays read-only
+- [ ] Host commands synchronous, documented UXP API only, flags tested `=== true`, read-only stays read-only
 - [ ] Errors in the standard format with hints; paths sandboxed; destructive results report what they removed
 - [ ] Tests added (fail without the change); no fixed sleeps; `npm test` + `npm run typecheck` pass
 - [ ] Host change reloaded (`reload-host` printed the plugin) and verified live; `test/live/run.ts` passes; visual changes previewed

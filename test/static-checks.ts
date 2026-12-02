@@ -1,7 +1,6 @@
 // Static checks (run after `npm run build`):
 //  1. uxp/plugin/host.js is up to date with host/ and parses; one version in package.json, the plugin manifest and host.js.
-//  2. host/ sources use only ES3 syntax (ExtendScript has no ES5+ syntax or array/string helpers).
-//  3. The server's tools/list matches the host commands: every bridged tool has a C.<name> and vice versa, and
+//  2. The server's tools/list matches the host commands: every bridged tool has a C.<name> and vice versa, and
 //     host/args.d.ts (the commands' argument types) is generated from its current schemas.
 import fs from "node:fs";
 import os from "node:os";
@@ -9,7 +8,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawn, execFileSync } from "node:child_process";
 import type { Tool } from "@modelcontextprotocol/server";
-import { buildUxpHost, emittedPath, HOST_SOURCES, UXP_HOST_OUT } from "../scripts/build-host.ts";
+import { buildUxpHost, UXP_HOST_OUT } from "../scripts/build-host.ts";
 import { ARGS_OUT, argsFile, SERVER_ONLY } from "../scripts/host-args.ts";
 import { Ajv2020 } from "ajv/dist/2020.js";
 
@@ -49,31 +48,7 @@ const pluginVersion: string = JSON.parse(fs.readFileSync(path.join(ROOT, "uxp", 
 report(pluginVersion === pkgVersion, `uxp/plugin/manifest.json version ${pluginVersion} matches package.json ${pkgVersion}`);
 report(host.includes(`version: ${JSON.stringify(pkgVersion)}`), `host.js is stamped with version ${pkgVersion}`);
 
-// 2. ES3 lint, per emitted file (host/*.ts as compiled by tsc into build/host/): the host source still keeps the
-// ExtendScript rules (moving it to modern JavaScript is a later step on uxp-migration)
-const banned: [RegExp, string][] = [
-  [/=>/, "arrow function"], [/\blet\s/, "let"], [/\bconst\s/, "const"], [/`/, "template literal"],
-  [/\.(forEach|map|filter|reduce|some|every)\(/, "ES5 array method"],
-  [/Object\.keys|Array\.isArray|\.trim\(\)|\.includes\(|\.startsWith\(|\.endsWith\(|\.padStart\(|\.repeat\(/, "ES5+/ES6 helper"],
-  [/\.\.\./, "spread"], [/[\u2028\u2029]/, "raw line/paragraph separator (use \\u2028 / \\u2029)"],
-  // ES3 reserves Java's words: a variable named one of them stopped After Effects loading the ExtendScript host
-  [/(?:\bvar\s+|,\s*|\(\s*)(?:abstract|boolean|byte|char|double|final|float|goto|int|long|native|short|synchronized|throws|transient|volatile)\s*(?:=|,|;|\))/, "ES3 reserved word as a name"],
-];
-let lintHits = 0;
-const indexOfUses: string[] = [];
-for (const rel of HOST_SOURCES) {
-  const file = path.relative(ROOT, emittedPath(rel));
-  fs.readFileSync(emittedPath(rel), "utf8").split("\n").forEach((ln, i) => {
-    for (const [re, what] of banned) if (re.test(ln)) { console.log(`      ${file}:${i + 1}: ${what}: ${ln.trim().slice(0, 100)}`); lintHits++; }
-    if (/\.indexOf\(/.test(ln)) indexOfUses.push(`${file}:${i + 1}: ${ln.trim().slice(0, 100)}`);
-  });
-}
-report(lintHits === 0, `ES3 lint (${lintHits} hits)`);
-// Array.prototype.indexOf is missing in ExtendScript; list every use so string-only use can be confirmed by eye.
-console.log("      indexOf uses (must all be on strings):");
-for (const u of indexOfUses) console.log("        " + u);
-
-// 3. tool/command cross-check via a real tools/list
+// 2. tool/command cross-check via a real tools/list
 const srv = spawn(process.execPath, [path.join(ROOT, "dist", "index.js")], { stdio: ["pipe", "pipe", "pipe"], env: { ...process.env, AE_MCP_UPDATE_CHECK: "0", AE_MCP_TOOLSETS: "all" } });
 let out = "";
 srv.stdout.on("data", (d) => (out += d));

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Builds uxp/plugin/host.js, the host commands the UXP plugin runs (uxp/plugin/main.js requires it), from host/.
-// host/**/*.ts are first compiled to ES5 in build/host/*.js (tsconfig.host-emit.json, TypeScript 5.9; npm run build:host
-// does both) and the compiled files are used.
+// host/**/*.ts are first compiled to ES2022 in build/host/*.js (tsconfig.host-emit.json, TypeScript 7; npm run
+// build:host does both) and the compiled files are used, without the "use strict" TypeScript puts at the top of each.
 //
 // The sources are fragments of one closure, after the UXP prelude (uxp/host-prelude.js: app, the classes and enums from
 // require("aftereffects"), and what ExtendScript provided as globals):
@@ -57,7 +57,8 @@ export function emittedPath(rel: string): string {
 const read = (rel: string): string => {
   const p = emittedPath(rel);
   if (!fs.existsSync(p)) throw new Error(`${path.relative(ROOT, p)} is missing: run \`npm run build:host\` (it compiles host/*.ts first)`);
-  return fs.readFileSync(p, "utf8").replace(/\r\n/g, "\n").replace(/\n+$/, "");
+  // TypeScript starts every file with "use strict"; inside the joined closure it would be a plain expression, so drop it
+  return fs.readFileSync(p, "utf8").replace(/\r\n/g, "\n").replace(/^"use strict";\n/, "").replace(/\n+$/, "");
 };
 const banner = (rel: string): string => `// ---- host/${rel} ----`;
 
@@ -68,7 +69,7 @@ function checkDuplicates(): void {
   const files: [string, string][] = [["uxp/host-prelude.js", fs.readFileSync(UXP_PRELUDE, "utf8")], ...MODULES.map((rel): [string, string] => ["host/" + rel, read(rel)])];
   for (const [rel, text] of files) {
     text.split("\n").forEach((line, i) => {
-      const m = /^(?:function\s+(\w+)\s*\(|var\s+(\w+)\s*=|C\.(\w+)\s*=\s*function)/.exec(line);
+      const m = /^(?:function\s+(\w+)\s*\(|(?:var|let|const|class)\s+(\w+)\b|C\.(\w+)\s*=\s*function)/.exec(line);
       if (!m) return;
       const name = m[1] ? m[1] : m[2] ? m[2] : "C." + m[3];
       const where = `${rel}:${i + 1}`;

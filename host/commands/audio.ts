@@ -165,13 +165,13 @@ var SFX_PEAKS: { [path: string]: number } = {}; // file path -> seconds from the
 
 // The footage item for a sound file: an existing import of the same file is reused.
 function soundItem(path: string): FootageItem {
-  var f = new File(path), i, it: _ItemClasses, io;
-  if (!f.exists) fail("NOT_FOUND", "Sound file not found: " + path, "Check the path; paths must be inside the allowed folders (AE_MCP_ALLOWED_DIRS)");
+  var i, it: _ItemClasses, io;
+  if (!pathExists(path)) fail("NOT_FOUND", "Sound file not found: " + path, "Check the path; paths must be inside the allowed folders (AE_MCP_ALLOWED_DIRS)");
   for (i = 1; i <= app.project.numItems; i++) {
     it = app.project.item(i);
-    if (it instanceof FootageItem && safe(function () { return filePath((it as FootageItem).file) === f.fsName; })) return it;
+    if (it instanceof FootageItem && safe(function () { return filePath((it as FootageItem).file) === path; })) return it;
   }
-  io = new ImportOptions(aeFile(f));
+  io = new ImportOptions(path as any);
   if (!io.canImportAs(ImportAsType.FOOTAGE)) fail("BAD_ARGS", "File cannot be imported: " + path, "Use WAV, AIFF, MP3 or another format After Effects imports");
   io.importAs = ImportAsType.FOOTAGE;
   it = app.project.importFile(io);
@@ -205,7 +205,7 @@ function placeSfx(a: Args["add_sfx"], c: CompItem, it: FootageItem, l: AVLayer, 
   var vol = has(a, "volume") ? a.volume : -6, fi = a.fade_in || 0, fo = a.fade_out || 0, peak = 0, lv, s, e, hit = snapT(c, a.time);
   l.name = a.name || "SFX: " + it.name;
   l.startTime = 0;
-  if (align === "peak") peak = loudestOffset(l, new File(a.path).fsName);
+  if (align === "peak") peak = loudestOffset(l, a.path);
   l.startTime = snapT(c, a.time - peak);
   // lead_in: how much of the sound to keep before the hit (a long build-up can swamp what comes before); a cut head
   // gets a short fade so it does not click. max_duration counts from the hit when aligning a peak, so a trim never

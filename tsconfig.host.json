@@ -1,24 +1,28 @@
 {
-  // Type-checks host/**/*.ts (the After Effects host commands) with TypeScript 7. Types: After Effects 22.0 and the ES3
-  // standard library from types-for-adobe (the code still keeps the ExtendScript rules it was written to), so ES5+
-  // runtime APIs (map, forEach...) are compile errors. Modern syntax (const, arrows, template strings) is fine:
-  // tsconfig.host-emit.json lowers it to ES5 (TypeScript 5.9); test/static-checks.ts lints the output.
-  // scripts/build-host.ts wraps it with uxp/host-prelude.js into uxp/plugin/host.js for the UXP plugin.
+  // Type-checks host/**/*.ts (the After Effects host commands, run by the UXP plugin) with TypeScript 7: the ES2022
+  // library, plus the After Effects 22.0 DOM declarations from types-for-adobe (the UXP API has the same object model).
+  // noResolve keeps those declarations from pulling in their ExtendScript library (an ES3 JavaScript with File, Folder
+  // and $), so only the files listed here are read. host/env.d.ts declares what they lack. scripts/build-host.ts wraps
+  // the emitted code (tsconfig.host-emit.json) with uxp/host-prelude.js into uxp/plugin/host.js.
   "compilerOptions": {
-    "target": "ES2015",
+    "target": "ES2022",
+    "lib": ["ES2022"],
     "module": "preserve",
-    "noLib": true,
+    "noResolve": true,
     "typeRoots": [],
     "types": [],
     "strict": true,
-    "allowJs": true,
-    "checkJs": false,
     "outDir": "build/host",
     "noEmit": true,
     "rootDir": "host",
     "newLine": "lf",
     "skipLibCheck": true
   },
-  "files": ["node_modules/types-for-adobe/AfterEffects/22.0/index.d.ts"],
-  "include": ["host/**/*.ts", "host/**/*.jsx"]
+  "files": [
+    "node_modules/types-for-adobe/AfterEffects/22.0/index.d.ts",
+    "node_modules/types-for-adobe/shared/global.d.ts",
+    "node_modules/types-for-adobe/shared/XMPScript.d.ts",
+    "node_modules/types-for-adobe/shared/ScriptUI.d.ts"
+  ],
+  "include": ["host/**/*.ts"]
 }

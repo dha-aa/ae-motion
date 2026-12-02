@@ -3,9 +3,9 @@
 // The server waits for the PNG afterwards: saveFrameToPng can return before the file is fully written.
 C.preview_frame = function (a: HostArgs["preview_frame"]) {
   need(a, ["comp_id", "time", "output_path"]);
-  var comp = getComp(a.comp_id), f = new File(a.output_path), rf, want, raise, out: Obj, scene, dc: any;
+  // the server creates the output folder (UXP's fs has no synchronous mkdir)
+  var comp = getComp(a.comp_id), rf, want, raise, out: Obj, scene, dc: any;
   if (typeof comp.saveFrameToPng !== "function") fail("UNSUPPORTED", "comp.saveFrameToPng is not available in this After Effects version", "Update After Effects");
-  if (!f.parent.exists) f.parent.create();
   try { comp.openInViewer(); } catch (e) {}
   // saveFrameToPng renders at the comp's resolution factor, which After Effects itself lowers on heavy comps (text
   // then looks broken once scaled up). Only then is the factor raised, to the coarsest one (up to 1/4) that still
@@ -19,9 +19,9 @@ C.preview_frame = function (a: HostArgs["preview_frame"]) {
   rf = safe(function () { return comp.resolutionFactor; });
   raise = !!rf && (rf[0] > want || rf[1] > want);
   if (raise) comp.resolutionFactor = [Math.min(rf![0], want), Math.min(rf![1], want)];
-  // UXP returns a DeferredCall: wait() returns once the PNG is written (ExtendScript returns earlier; the server waits)
-  try { dc = comp.saveFrameToPng(a.time, aeFile(f)); if (dc && typeof dc.wait === "function") dc.wait(); } finally { if (raise) comp.resolutionFactor = rf!; }
-  out = { path: f.fsName, exists: f.exists };
+  // a DeferredCall: wait() returns once the PNG is written (the server still checks the file is complete)
+  try { dc = comp.saveFrameToPng(a.time, a.output_path as any); if (dc && typeof dc.wait === "function") dc.wait(); } finally { if (raise) comp.resolutionFactor = rf!; }
+  out = { path: a.output_path, exists: pathExists(a.output_path) };
   scene = sceneAt(comp, a.time);
   if (scene) out.scene = scene;
   return out;
@@ -56,7 +56,7 @@ C.prepare_render = function (a: HostArgs["prepare_render"]) {
   app.project.save();
   return {
     project_path: filePath(app.project.file), comp_name: comp.name,
-    total_frames: Math.round(comp.duration * comp.frameRate), aerender_dir: appDir(), ae_beta: safe(function () { return (app as any).isBeta === true; }) === true,
+    total_frames: Math.round(comp.duration * comp.frameRate), ae_beta: safe(function () { return (app as any).isBeta === true; }) === true, // UXP has no app.path: the server finds aerender
     frame_rate: comp.frameRate, display_start_frame: Math.round(comp.displayStartTime * comp.frameRate),
     software: app.project.gpuAccelType === GpuAccelType.SOFTWARE
   };

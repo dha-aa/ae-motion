@@ -4,12 +4,11 @@
 // Open a project file. Refuses to throw away unsaved changes unless discard_unsaved is true; then the current project
 // is closed without saving first, so After Effects never shows a "save changes?" dialog (which would block the bridge).
 C.open_project = function (a: Args["open_project"]) {
-  var f, p = app.project, fresh = a["new"] === true;
+  var p = app.project, fresh = a["new"] === true;
   if (fresh === has(a, "path")) fail("BAD_ARGS", "Pass path to open a project, or new: true for an empty one");
   if (!fresh) {
-    f = new File(a.path);
     if (!/\.(aep|aepx)$/i.test(a.path!)) fail("BAD_ARGS", "Project path must end in .aep or .aepx");
-    if (!f.exists) fail("NOT_FOUND", "Project file not found: " + a.path, "Check the path; paths must be inside the allowed folders (AE_MCP_ALLOWED_DIRS)");
+    if (!pathExists(a.path!)) fail("NOT_FOUND", "Project file not found: " + a.path, "Check the path; paths must be inside the allowed folders (AE_MCP_ALLOWED_DIRS)");
   }
   if (p && p.dirty && a.discard_unsaved !== true) fail("BAD_ARGS", "The open project has unsaved changes", "Save them with save_project first, or pass discard_unsaved: true to throw them away");
   // closing first keeps After Effects from asking about unsaved changes in a dialog
@@ -17,21 +16,20 @@ C.open_project = function (a: Args["open_project"]) {
   // newProject() returns null when the open project is already a blank one (no items, never saved): it then is the
   // new project that was asked for (seen in AE 26.5 after a project was closed without saving)
   if (fresh) { if (!app.newProject() && !(app.project && !app.project.file && app.project.numItems === 0)) fail("AE_ERROR", "After Effects did not create a new project", "Check After Effects for an open dialog, then try again"); }
-  else if (!app.open(aeFile(f!))) fail("AE_ERROR", "After Effects could not open " + a.path, "The file may be damaged or from a newer After Effects; try opening it by hand");
+  else if (!app.open(a.path as any)) fail("AE_ERROR", "After Effects could not open " + a.path, "The file may be damaged or from a newer After Effects; try opening it by hand");
   return C.get_project();
 };
 
 C.save_project = function (a: Args["save_project"]) {
-  var p = app.project, f, removed = 0, out: Obj;
+  // the server creates the folder of a Save As path (UXP's fs has no synchronous mkdir)
+  var p = app.project, removed = 0, out: Obj;
   if (has(a, "path")) {
     if (!/\.aepx?$/i.test(a.path)) fail("BAD_ARGS", "Project path must end in .aep or .aepx");
-    f = new File(a.path);
-    if (f.exists && !a.overwrite) fail("EXISTS", "File already exists: " + a.path, "Pass overwrite: true or choose another path");
-    if (!f.parent.exists) f.parent.create();
+    if (pathExists(a.path) && !a.overwrite) fail("EXISTS", "File already exists: " + a.path, "Pass overwrite: true or choose another path");
   } else if (!p.file) fail("BAD_ARGS", "Project has never been saved", "Pass a path to Save As");
   // footage no comp uses (imports never placed, sources left behind by replace_source); folders stay
   if (a.clean === true) removed = p.removeUnusedFootage();
-  if (f) p.save(aeFile(f)); else p.save();
+  if (has(a, "path")) p.save(a.path as any); else p.save();
   out = { project_path: filePath(p.file) };
   if (a.clean === true) out.removed_footage = removed;
   return out;
@@ -112,14 +110,14 @@ function folderFor(ref: number | string): FolderItem {
 }
 
 C.import_footage = function (a: Args["import_footage"]) {
-  var list: string[] = [], opts: any[] = [], out: Obj[] = [], skipped: Obj[] = [], missing: string[] = [], i, f, io, it: any, type, folder: FolderItem | null = null, res: Obj, lf: any;
+  var list: string[] = [], opts: any[] = [], out: Obj[] = [], skipped: Obj[] = [], missing: string[] = [], i, io, it: any, type, folder: FolderItem | null = null, res: Obj, lf: any;
   if (has(a, "path") === has(a, "paths")) fail("BAD_ARGS", "Pass path or paths");
   if (has(a, "name") && has(a, "paths")) fail("BAD_ARGS", "name needs a single path", "Rename the others with set_item");
   if (hasInterp(a) && (a.as === "comp" || a.as === "comp_cropped")) fail("BAD_ARGS", "fps, loop and alpha are footage settings; a comp import has none", "Set them on the layers' footage items with set_item");
   list = has(a, "paths") ? a.paths : [a.path!];
   type = a.as === "comp" ? ImportAsType.COMP : (a.as === "comp_cropped" ? ImportAsType.COMP_CROPPED_LAYERS : ImportAsType.FOOTAGE);
   // check every file before importing any
-  for (i = 0; i < list.length; i++) { f = new File(list[i]); if (!f.exists) missing.push(list[i]); }
+  for (i = 0; i < list.length; i++) { if (!pathExists(list[i])) missing.push(list[i]); }
   if (missing.length) fail("NOT_FOUND", "File not found: " + missing.join(", "), "Check the path; paths must be inside the allowed folders (AE_MCP_ALLOWED_DIRS)");
   // After Effects finds a sequence by the frame number in the name; given an unnumbered file it took every image in
   // the folder as one sequence named after the folder (seen in AE 26.3)
@@ -127,7 +125,7 @@ C.import_footage = function (a: Args["import_footage"]) {
     for (i = 0; i < list.length; i++) { if (!/[0-9]+\.[A-Za-z0-9]+$/.test(list[i])) fail("BAD_ARGS", "as: sequence needs a numbered frame (e.g. shot_0001.png): " + list[i], "Pass the first frame of the sequence, or leave out as to import a single image"); }
   }
   for (i = 0; i < list.length; i++) {
-    io = new ImportOptions(aeFile(new File(list[i])));
+    io = new ImportOptions(list[i] as any);
     if (a.as === "sequence") io.sequence = true;
     if (!io.canImportAs(type)) fail("BAD_ARGS", "Cannot import " + list[i] + " as " + (a.as || "footage"), a.as === "comp" || a.as === "comp_cropped" ? "Only layered files (PSD, Illustrator) import as a comp" : "");
     io.importAs = type;
@@ -155,13 +153,12 @@ C.import_footage = function (a: Args["import_footage"]) {
 
 C.set_item = function (a: Args["set_item"]) {
   need(a, ["item_id"]);
-  var it = getItem(a.item_id), skipped: Obj[] = [], f, res: Obj;
+  var it = getItem(a.item_id), skipped: Obj[] = [], res: Obj;
   if (hasInterp(a) && !(it instanceof FootageItem)) fail("BAD_ARGS", "fps, loop and alpha are footage settings; item " + a.item_id + " is a " + itemType(it), "Use set_comp to change a comp's frame rate");
   if (has(a, "file")) {
     if (!(it instanceof FootageItem) || it.mainSource instanceof SolidSource) fail("BAD_ARGS", "file swaps a footage item's file; item " + a.item_id + " is not file footage", "Use replace_source to swap a layer's source for another item");
-    f = new File(a.file);
-    if (!f.exists) fail("NOT_FOUND", "File not found: " + a.file, "Check the path; paths must be inside the allowed folders (AE_MCP_ALLOWED_DIRS)");
-    if (a.sequence === true) it.replaceWithSequence(aeFile(f), false); else it.replace(aeFile(f));
+    if (!pathExists(a.file)) fail("NOT_FOUND", "File not found: " + a.file, "Check the path; paths must be inside the allowed folders (AE_MCP_ALLOWED_DIRS)");
+    if (a.sequence === true) it.replaceWithSequence(a.file as any, false); else it.replace(a.file as any);
   } else if (has(a, "sequence")) fail("BAD_ARGS", "sequence goes with file");
   if (has(a, "name")) it.name = a.name;
   if (has(a, "comment")) it.comment = a.comment;

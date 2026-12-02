@@ -21,7 +21,7 @@ them, and undo anything.
 
 ## What you need
 
-- After Effects 2027 (27.0) or newer, on a Mac or Windows PC
+- After Effects 2027 (27.1) or newer, on a Mac or Windows PC
 - Claude Code or Claude Desktop
 
 ## Install with Claude (easiest)

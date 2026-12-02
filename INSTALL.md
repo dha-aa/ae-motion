@@ -11,7 +11,7 @@ Linux: stop and tell the user. Then check each requirement:
 
 | Requirement | Check | macOS | Windows |
 | --- | --- | --- | --- |
-| After Effects 2027 (27.0) or later | a folder named `Adobe After Effects <year>` (2027 or later) | in `/Applications` | in `C:\Program Files\Adobe` |
+| After Effects 2027 (27.1) or later | a folder named `Adobe After Effects <year>` (2027 or later) | in `/Applications` | in `C:\Program Files\Adobe` |
 | Node.js 22.18 or later | `node --version` | see below | `winget install -e --id OpenJS.NodeJS.LTS` |
 | git | `git --version` | see below | `winget install -e --id Git.Git` |
 

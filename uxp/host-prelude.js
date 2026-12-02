@@ -1,8 +1,7 @@
 // UXP prelude for the host commands. scripts/build-host.ts puts it at the top of the closure in uxp/plugin/host.js,
-// ahead of the same compiled host/ code that panel/host/host.jsx runs in ExtendScript, and gives that code what
-// ExtendScript provided as globals, from Adobe's documented UXP API only (require("aftereffects"), fs, os).
-// Differences found in After Effects (Beta) 27.1 are noted where they are handled (docs/future.md has the list).
-var UXP_HOST = true;
+// ahead of the compiled host/ code, and gives that code the After Effects classes and enums as globals, from Adobe's
+// documented UXP API only (require("aftereffects"), fs). Differences found in After Effects (Beta) 27.1 are noted where
+// they are handled; host/CLAUDE.md has the list.
 var ae = require("aftereffects");
 var app = ae.app;
 var uxpFs = require("fs");
@@ -36,27 +35,6 @@ function aeFamily(classes) {
 var AVLayer = aeFamily([ae.AVLayer, ae.TextLayer, ae.ShapeLayer, ae.ThreeDModelLayer, ae.ParametricMeshLayer]);
 var Layer = aeFamily([ae.Layer, ae.AVLayer, ae.TextLayer, ae.ShapeLayer, ae.CameraLayer, ae.LightLayer, ae.ThreeDModelLayer, ae.ParametricMeshLayer]);
 
-// ExtendScript's File and Folder, as far as the host code uses them: new File(path).exists / .fsName / .parent and
-// Folder.create. The UXP API takes and returns path strings (aeFile / filePath in host/core/util.ts). fs has no
-// synchronous mkdir, so the server creates folders before it sends a path (preview_frame, save_project) and create()
-// only reports whether the folder is there.
-function uxpExists(p) { try { uxpFs.lstatSync(p); return true; } catch (e) { return false; } }
-function uxpParent(p) { var s = String(p).replace(/[\\/]+$/, ""), i = Math.max(s.lastIndexOf("/"), s.lastIndexOf("\\")); return i > 0 ? s.slice(0, i) : s.slice(0, i + 1); }
-function File(p) {
-  if (!(this instanceof File)) return new File(p);
-  this.fsName = String(p);
-}
-Object.defineProperty(File.prototype, "exists", { get: function () { return uxpExists(this.fsName); } });
-Object.defineProperty(File.prototype, "parent", { get: function () { return new Folder(uxpParent(this.fsName)); } });
-File.prototype.toString = function () { return this.fsName; };
-function Folder(p) {
-  if (!(this instanceof Folder)) return new Folder(p);
-  this.fsName = String(p);
-}
-Object.defineProperty(Folder.prototype, "exists", { get: function () { return uxpExists(this.fsName); } });
-Object.defineProperty(Folder.prototype, "parent", { get: function () { return new Folder(uxpParent(this.fsName)); } });
-Folder.prototype.create = function () { return uxpExists(this.fsName); };
-Folder.prototype.toString = function () { return this.fsName; };
-
-// $.gc() frees ExtendScript memory (review_motion); UXP's engine collects garbage by itself.
-var $ = { gc: function () {} };
+// Whether a file or folder exists. Paths go to After Effects as strings; UXP's fs has no synchronous mkdir, so the
+// server creates folders before it sends a path (preview_frame, save_project).
+function pathExists(p) { try { uxpFs.lstatSync(p); return true; } catch (e) { return false; } }

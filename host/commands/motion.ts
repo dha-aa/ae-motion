@@ -735,7 +735,6 @@ C.review_text = function (a: HostArgs["review_text"]) {
   }
   out = { issues: groupIssues(issues, true, {}) };
   if (hasUnits) out.reveal_units = units;
-  $.gc(); // drop the TextDocuments now, at the end of the call, not during a later command
   return out;
 };
 

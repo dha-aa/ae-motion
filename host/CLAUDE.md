@@ -56,17 +56,18 @@ fail first), and add a live check (CONTRIBUTING.md, section 4).
 
 ## UXP (After Effects (Beta) 27.1, the `uxp-migration` branch)
 
-The same compiled host code runs in the UXP plugin (`uxp/plugin/host.js`, built from `uxp/host-prelude.js` plus
-`host/`). Found live through the probe and the live tests (35/35 pass):
+The host code runs in the UXP plugin (`uxp/plugin/host.js`, built from `uxp/host-prelude.js` plus `host/` compiled to
+ES2022). Found live through the probe and the live tests (35/35 pass). The ExtendScript items above (`$.gc`, `watch`,
+Java reserved words) are from ae-motion 2.x; the designs they led to (review_text, `=== true`) stay.
 
 - `app`, every class and every enum come from `require("aftereffects")`, not globals (`globalThis.app` is undefined); the prelude makes them globals. Enum values are the same numbers as in ExtendScript.
 - `instanceof` matches only the exact class: a text layer is `instanceof TextLayer` but not `AVLayer` or `Layer`. `ae.Item`, `ae.AVItem` and `PropertyBase` don't exist as classes. The prelude's `AVLayer` / `Layer` match the whole family.
 - `new KeyframeEase(speed, influence)` takes influence as 0-1 (0.75 reads back 75); reading or setting `.influence` later is 0-100, as in ExtendScript. The prelude's `KeyframeEase` takes 0-100.
-- Paths are strings both ways: `ImportOptions(path)`, `app.open(path)`, `project.save(path)`, `saveFrameToPng(t, path)`, `replace(path)`, `applyPreset(path)` take one; `project.file` and `FootageItem.file` are strings (`""` for an unsaved project). Use `aeFile` / `filePath` (`host/core/util.ts`). There is no `File` / `Folder`; the prelude's stand-ins cover `exists`, `fsName`, `parent`.
+- Paths are strings both ways: `ImportOptions(path)`, `app.open(path)`, `project.save(path)`, `saveFrameToPng(t, path)`, `replace(path)`, `applyPreset(path)` take one; `project.file` and `FootageItem.file` are strings (`""` for an unsaved project; `filePath` in `host/core/util.ts` gives null). There is no `File` / `Folder`: the prelude's `pathExists` checks a path.
 - `fs` has no synchronous `mkdir`: the server creates folders before sending a path (`preview_frame`, `save_project`).
-- No `app.path`: `prepare_render` sends `aerender_dir: null` and `ae_beta` (`app.isBeta`); the server finds aerender in the install folders, the Beta's first when it runs.
+- No `app.path`: `prepare_render` sends `ae_beta` (`app.isBeta`) and no folder; the server finds aerender in the install folders, the Beta's first when it runs.
 - `saveFrameToPng` returns a DeferredCall: `preview_frame` calls `.wait()`, so the PNG is written when the command returns (about 0.1 s for 1920x1080).
 - Errors have no `line`, but a stack: `dispatch` puts its first frame in the hint.
 - The mesh material group (`ADBE3D Para Mat Parade`) is an empty `MaterialAssignmentPropertyGroup` proxy: no name, match name, children or `property()`, and calling it throws inside Adobe's code. `add_layer` makes the mesh and returns a `note` when colour or material was asked for; `walk` (list_properties) skips such children. Everything else on a mesh layer works.
-- `run_jsx` runs JavaScript (direct `eval` in the host closure, `allowCodeGenerationFromStrings` in the manifest): ExtendScript-only syntax such as Java reserved words as names is fine there.
+- `run_jsx` runs JavaScript (direct `eval` in the host closure, `allowCodeGenerationFromStrings` in the manifest), modern syntax included.
 - Plain ExtendScript (AppleScript `DoScript`, used by a live test to undo outside the bridge) has no `JSON`: the CEP panel used to load a polyfill into it.
