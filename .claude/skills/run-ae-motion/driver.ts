@@ -1,33 +1,33 @@
 #!/usr/bin/env node
 // Agent driver for ae-motion-mcp: a tiny MCP client that spawns dist/index.js over stdio and calls tools,
-// plus raw access to the After Effects panel bridge. Run from the repo root after `npm run build`.
+// plus raw access to the After Effects plugin bridge. Run from the repo root after `npm run build`.
 //
 //   node .claude/skills/run-ae-motion/driver.ts [--fake] [--allow-jsx] <command> [...]
 //
-//   status                     is the AE panel reachable? (reads the bridge file, GET /health)
+//   status                     does the AE plugin connect? (listens like the server, waits up to 6 s)
 //   list                       tool names (+ resources, prompts)
 //   call <tool> [json]         call one tool; prints the JSON result; images -> $SHOTS/<tool>-<ts>.png
 //   script <file|->            run many calls in ONE server session; each line: {"tool": "...", "args": {...}}
 //                              "$N.path.to.field" strings in args are replaced with values from result N (0-based)
 //   script <file> --from N     resume at step N (0-based) after a failure, with the results of steps before N from
 //                              <file>.results.json (written by every script run); fix the failed line first
-//   bridge <cmd> [json]        send a host command straight to the panel, bypassing the MCP server
+//   bridge <cmd> [json]        send a host command straight to the plugin, bypassing the MCP server
 //                              (also reaches non-tool commands: get_selection, prepare_render)
-//   reload-host                re-evaluate panel/host/host.jsx inside AE (after `npm run build:host`),
-//                              no installer re-run or panel reopen needed for host/ changes
+//   reload-host                rebuild uxp/plugin/host.js; the UXP Developer Tool's Watch reloads the plugin, and
+//                              this waits until it connects again (an installed plugin: re-run the installer)
 //   smoke                      end-to-end: comp -> shapes -> eased keys -> preview PNG -> delete comp (leaves nothing behind)
 //
-//   --fake       start a fake panel (echoes {fake, cmd, args}) instead of talking to After Effects
+//   --fake       start a fake plugin (echoes {fake, cmd, args}) instead of talking to After Effects
 //   --allow-jsx  set AE_MCP_ALLOW_JSX=1 for the spawned server (enables run_jsx)
 //
 // Env: SHOTS (default /tmp/ae-motion-shots), AE_MCP_BRIDGE_FILE (default ~/.ae-motion-mcp/bridge.json).
 import { spawn } from "node:child_process";
 import fs from "node:fs";
-import http from "node:http";
 import os from "node:os";
 import path from "node:path";
-import type { AddressInfo } from "node:net";
+import { pathToFileURL } from "node:url";
 import type { CallToolResult } from "@modelcontextprotocol/server";
+import { startFakePlugin, type FakePlugin } from "../../../test/fake-plugin.ts";
 
 type Json = Record<string, any>; // free-form tool args and results
 type Rpc = { id?: number; result?: any; error?: unknown };
@@ -47,44 +47,34 @@ const die = (msg: string): never => { console.error(msg); process.exit(1); };
 const print = (o: unknown): void => console.log(typeof o === "string" ? o : JSON.stringify(o, null, 2));
 
 // ---------- bridge (fake or real) ----------
-let fakeServer: http.Server | null = null;
+let fake: FakePlugin | null = null;
 let bridgeFile = process.env.AE_MCP_BRIDGE_FILE || path.join(os.homedir(), ".ae-motion-mcp", "bridge.json");
 
-async function startFakeBridge() {
+function startFake(): void {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ae-motion-fake-"));
-  const token = "fake-token";
-  fakeServer = http.createServer((req, res) => {
-    let body = "";
-    req.on("data", (c) => (body += c));
-    req.on("end", () => {
-      res.setHeader("content-type", "application/json");
-      if (req.headers["x-ae-token"] !== token) { res.statusCode = 401; return res.end("{}"); }
-      if (req.method === "GET") return res.end(JSON.stringify({ ok: true, result: { panel: "fake" } }));
-      const { cmd, args } = JSON.parse(body);
-      // a fake PNG so preview_frame completes
-      if (cmd === "preview_frame" && args.output_path) fs.writeFileSync(args.output_path, Buffer.from("89504e470d0a1a0a", "hex"));
-      res.end(JSON.stringify({ ok: true, result: { fake: true, cmd, args } }));
-    });
-  });
-  await new Promise<void>((r) => fakeServer!.listen(0, "127.0.0.1", () => r()));
   bridgeFile = path.join(dir, "bridge.json");
-  fs.writeFileSync(bridgeFile, JSON.stringify({ port: (fakeServer.address() as AddressInfo).port, token }));
-}
-
-function bridgeInfo(): { port: number; token: string } {
-  try { return JSON.parse(fs.readFileSync(bridgeFile, "utf8")); }
-  catch { return die(`No bridge file at ${bridgeFile}: open After Effects > Window > Extensions > AE Motion MCP (or use --fake)`); }
-}
-
-async function rawBridge(command: string, args: Json = {}, timeoutMs = 60000): Promise<Json> {
-  const { port, token } = bridgeInfo();
-  const r = await fetch(`http://127.0.0.1:${port}/cmd`, {
-    method: "POST", headers: { "content-type": "application/json", "x-ae-token": token },
-    body: JSON.stringify({ cmd: command, args }), signal: AbortSignal.timeout(timeoutMs),
+  fake = startFakePlugin(dir, (command, args) => {
+    // a fake PNG so preview_frame completes
+    if (command === "preview_frame" && args.output_path) fs.writeFileSync(args.output_path, Buffer.from("89504e470d0a1a0a0000000049454e44ae426082", "hex"));
+    return { ok: true, result: { fake: true, cmd: command, args } };
   });
-  if (r.status === 401) die("Bridge rejected the token: stale bridge file. Close and reopen the panel.");
-  return r.json();
 }
+
+type Bridge = { plugin: Json | null; start(): Promise<number>; close(): void; run(cmd: string, args: Json, timeoutMs?: number): Promise<Json> };
+/** A bridge of the driver's own (as the MCP server has), once the plugin has connected to it (up to ms), or null. */
+async function connectedBridge(ms = 6000): Promise<Bridge | null> {
+  if (!fs.existsSync(path.join(ROOT, "dist", "bridge.js"))) die("dist/bridge.js not found: run `npm run build` first");
+  process.env.AE_MCP_BRIDGE_FILE = bridgeFile;
+  const { WsBridge } = (await import(pathToFileURL(path.join(ROOT, "dist", "bridge.js")).href)) as { WsBridge: new () => Bridge };
+  const b = new WsBridge();
+  await b.start();
+  const end = Date.now() + ms;
+  while (!b.plugin && Date.now() < end) await new Promise((r) => setTimeout(r, 100));
+  if (b.plugin) return b;
+  b.close();
+  return null;
+}
+const NOT_CONNECTED = "The After Effects plugin did not connect: open Window > UXP Plugins > AE Motion MCP (or use --fake)";
 
 // ---------- MCP client over stdio ----------
 function startServer(): Server {
@@ -177,21 +167,14 @@ const parseJson = (s: string | undefined, what: string): any => { if (!s) return
 
 // ---------- commands ----------
 let code = 0;
-if (FAKE) await startFakeBridge();
+if (FAKE) startFake();
 
 switch (cmd) {
   case "status": {
-    if (!fs.existsSync(bridgeFile)) { print({ panel: "down", bridge_file: bridgeFile }); code = 1; break; }
-    const { port, token } = bridgeInfo();
-    try {
-      const r = await fetch(`http://127.0.0.1:${port}/health`, { headers: { "x-ae-token": token }, signal: AbortSignal.timeout(3000) });
-      print({ panel: r.status === 200 ? "up" : `http ${r.status}`, port, bridge_file: bridgeFile });
-      code = r.status === 200 ? 0 : 1;
-    } catch (e) {
-      const err = e as { cause?: { code?: string }; message?: string };
-      print({ panel: "unreachable", port, error: String(err.cause?.code || err.message) });
-      code = 1;
-    }
+    const b = await connectedBridge();
+    print(b ? { plugin: "connected", ...b.plugin } : { plugin: "not connected", hint: NOT_CONNECTED });
+    b?.close();
+    code = b ? 0 : 1;
     break;
   }
   case "list": {
@@ -227,27 +210,23 @@ switch (cmd) {
   case "bridge": {
     const [command, json] = rest;
     if (!command) die("usage: bridge <host-command> [json-args]");
-    const r = await rawBridge(command, parseJson(json, "args"));
+    const b = (await connectedBridge()) ?? die(NOT_CONNECTED);
+    const r = await b.run(command, parseJson(json, "args"), 60000);
+    b.close();
     print(r);
     code = r.ok ? 0 : 1;
     break;
   }
   case "reload-host": {
-    const host = path.join(ROOT, "panel", "host", "host.jsx").replace(/\\/g, "/");
-    if (!fs.existsSync(host)) die(`${host} not found: run \`npm run build:host\` first`);
-    // run_jsx is a host command; the AE_MCP_ALLOW_JSX gate lives in the MCP server, which this bypasses.
-    // $.evalFile does NOT work: it evaluates in run_jsx's local scope and the global AEM stays the old one.
-    // Read the file and assign the new closure to $.global.AEM explicitly.
-    const jsx = [
-      `var f = new File(${JSON.stringify(host)}); f.encoding = "UTF-8";`,
-      `if (!f.open("r")) throw new Error("cannot open " + f.fsName);`,
-      `var s = f.read(); f.close();`,
-      `$.global.AEM = eval(s + "\\n;AEM");`,
-      `"reloaded " + f.fsName + " (" + s.length + " chars)"`,
-    ].join(" ");
-    const r = await rawBridge("run_jsx", { code: jsx });
-    print(r);
-    code = r.ok ? 0 : 1;
+    // the UXP Developer Tool's Watch reloads the plugin when its files change; the plugin then connects again
+    const built = spawn(process.platform === "win32" ? "npm.cmd" : "npm", ["run", "build:host"], { cwd: ROOT, stdio: "inherit", shell: process.platform === "win32" });
+    const status = await new Promise<number | null>((r) => built.on("close", r));
+    if (status !== 0) die("npm run build:host failed");
+    await new Promise((r) => setTimeout(r, 1500)); // the reload
+    const b = await connectedBridge(10000);
+    print(b ? { reloaded: "uxp/plugin/host.js", plugin: b.plugin, note: "An installed plugin (not loaded by the UXP Developer Tool) needs scripts/install-plugin.ts --install and a restart" } : { reloaded: false, hint: NOT_CONNECTED });
+    b?.close();
+    code = b ? 0 : 1;
     break;
   }
   case "smoke": {
@@ -269,5 +248,5 @@ switch (cmd) {
     die("usage: driver.ts [--fake] [--allow-jsx] status | list | call <tool> [json] | script <file|-> | bridge <cmd> [json] | reload-host | smoke");
 }
 
-(fakeServer as http.Server | null)?.close(); // assigned inside startFakeBridge, which narrowing cannot see
+(fake as FakePlugin | null)?.close(); // assigned inside startFake, which narrowing cannot see
 process.exit(code);
