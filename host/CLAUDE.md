@@ -53,3 +53,20 @@ fail first), and add a live check (CONTRIBUTING.md, section 4).
 - A Gaussian Blur (`ADBE Gaussian Blur 2`) added by script has Repeat Edge Pixels (`ADBE Gaussian Blur 2-0003`) on, which cuts the blur off at the layer's own box: a blurred shape, text or small solid gets hard rectangular edges (a clear rect around the shape, or Grow Bounds, does not matter; the switch does). `apply_effect` turns it off on layers smaller than the frame (`softEdges`, `host/commands/animate.ts`) and leaves it on for full-frame layers, where it prevents dark edges. Verified from preview pixels in AE 26.5 on shape, text and solid layers; the mock in `test/mock-motion.test.ts` models the default.
 - `app.fonts.allFonts` (AE 24.0+) can list one font several times, with the same family, style and PostScript name from different files (macOS 27: each PingFang Medium face three times, from FontServices' `PingFangUI.ttc` and a MobileAsset `PingFang.ttc`). `find_fonts` counts and lists each PostScript name once. Verified in AE 27.0; the font mock in `test/mock-design.test.ts` models it, and a live check pages through every font.
 - The mock in `test/mock-host.test.ts` models the first two quirks; keep mocks in sync when you find another.
+
+## UXP (After Effects (Beta) 27.1, the `uxp-migration` branch)
+
+The same compiled host code runs in the UXP plugin (`uxp/plugin/host.js`, built from `uxp/host-prelude.js` plus
+`host/`). Found live through the probe and the live tests (35/35 pass):
+
+- `app`, every class and every enum come from `require("aftereffects")`, not globals (`globalThis.app` is undefined); the prelude makes them globals. Enum values are the same numbers as in ExtendScript.
+- `instanceof` matches only the exact class: a text layer is `instanceof TextLayer` but not `AVLayer` or `Layer`. `ae.Item`, `ae.AVItem` and `PropertyBase` don't exist as classes. The prelude's `AVLayer` / `Layer` match the whole family.
+- `new KeyframeEase(speed, influence)` takes influence as 0-1 (0.75 reads back 75); reading or setting `.influence` later is 0-100, as in ExtendScript. The prelude's `KeyframeEase` takes 0-100.
+- Paths are strings both ways: `ImportOptions(path)`, `app.open(path)`, `project.save(path)`, `saveFrameToPng(t, path)`, `replace(path)`, `applyPreset(path)` take one; `project.file` and `FootageItem.file` are strings (`""` for an unsaved project). Use `aeFile` / `filePath` (`host/core/util.ts`). There is no `File` / `Folder`; the prelude's stand-ins cover `exists`, `fsName`, `parent`.
+- `fs` has no synchronous `mkdir`: the server creates folders before sending a path (`preview_frame`, `save_project`).
+- No `app.path`: `prepare_render` sends `aerender_dir: null` and `ae_beta` (`app.isBeta`); the server finds aerender in the install folders, the Beta's first when it runs.
+- `saveFrameToPng` returns a DeferredCall: `preview_frame` calls `.wait()`, so the PNG is written when the command returns (about 0.1 s for 1920x1080).
+- Errors have no `line`, but a stack: `dispatch` puts its first frame in the hint.
+- The mesh material group (`ADBE3D Para Mat Parade`) is an empty `MaterialAssignmentPropertyGroup` proxy: no name, match name, children or `property()`, and calling it throws inside Adobe's code. `add_layer` makes the mesh and returns a `note` when colour or material was asked for; `walk` (list_properties) skips such children. Everything else on a mesh layer works.
+- `run_jsx` runs JavaScript (direct `eval` in the host closure, `allowCodeGenerationFromStrings` in the manifest): ExtendScript-only syntax such as Java reserved words as names is fine there.
+- Plain ExtendScript (AppleScript `DoScript`, used by a live test to undo outside the bridge) has no `JSON`: the CEP panel used to load a polyfill into it.

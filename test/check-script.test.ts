@@ -1,14 +1,13 @@
 // scripts/check.ts (run by the installers, and with --ae at the end of INSTALL.md) must say which part is missing:
-// the server, After Effects' scripting setting (read from a fake prefs file in a throwaway HOME) or the panel (a fake
-// bridge). Needs the built server (npm run build).
+// the server, After Effects' scripting setting (read from a fake prefs file in a throwaway HOME) or the panel (the UXP
+// plugin; a fake one from test/fake-plugin.ts). Needs the built server (npm run build).
 import { spawn } from "node:child_process";
 import fs from "node:fs";
-import http from "node:http";
 import os from "node:os";
 import path from "node:path";
-import type { AddressInfo } from "node:net";
 import { fileURLToPath } from "node:url";
 import { aePrefsFile, scriptingAllowed } from "../scripts/check.ts";
+import { startFakePlugin } from "./fake-plugin.ts";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const SCRIPT = path.join(ROOT, "scripts", "check.ts");
@@ -73,29 +72,18 @@ if (aeOs) await t("--ae names the setting that is off and the panel that is not 
   const r = await run(["--ae"], envFor(home("home-off", "0"), path.join(tmp, "missing.json")));
   eq(r.status, 1, "exit code\n" + r.out);
   if (!/Allow Scripts to Write Files and Access Network is off/.test(r.out)) throw new Error("setting:\n" + r.out);
-  if (!/Panel: not reachable \(Bridge file not found\)\. In After Effects open Window > Extensions > AE Motion MCP/.test(r.out)) throw new Error("panel:\n" + r.out);
+  if (!/Panel: not reachable \(After Effects is not connected\)\. In After Effects open the AE Motion MCP panel \(Window > UXP Plugins\)/.test(r.out)) throw new Error("panel:\n" + r.out);
 });
 
 if (aeOs) await t("--ae passes with the setting on and the panel answering", async () => {
-  const bridge = http.createServer((req, res) => {
-    let body = "";
-    req.on("data", (d) => { body += d; });
-    req.on("end", () => {
-      const { cmd } = JSON.parse(body || "{}");
-      res.setHeader("content-type", "application/json");
-      if (req.headers["x-ae-token"] !== "tok" || cmd !== "get_project") { res.statusCode = 400; return res.end("{}"); }
-      res.end(JSON.stringify({ ok: true, result: { ae_version: "26.5x12", project_path: "/p/show.aep", items: [] } }));
-    });
-  });
-  await new Promise<void>((r) => bridge.listen(0, "127.0.0.1", r));
-  const file = path.join(tmp, "bridge.json");
-  fs.writeFileSync(file, JSON.stringify({ port: (bridge.address() as AddressInfo).port, token: "tok" }));
+  const file = path.join(tmp, "bridge.json"); // the server announces itself in servers/ next to it
+  const plugin = startFakePlugin(tmp, (cmd) => cmd === "get_project" ? { ok: true, result: { ae_version: "26.5x12", project_path: "/p/show.aep", items: [] } } : { ok: false, error: { code: "BAD_ARGS", message: "unexpected " + cmd } });
   try {
     const r = await run(["--ae"], envFor(home("home-on", "1"), file));
     eq(r.status, 0, "exit code\n" + r.out);
     if (!/Allow Scripts to Write Files and Access Network is on/.test(r.out)) throw new Error("setting:\n" + r.out);
     if (!/Panel: connected to After Effects 26\.5x12, project \/p\/show\.aep\./.test(r.out)) throw new Error("panel:\n" + r.out);
-  } finally { bridge.close(); }
+  } finally { plugin.close(); }
 });
 
 if (!aeOs) results.push(["no After Effects on " + process.platform + ": --ae tests skipped", true]);

@@ -232,6 +232,9 @@ function walk(g: PropertyGroup, depth: number, maxDepth: number, time: number, a
   var out: Obj[] = [], i, p: any, node: Obj, v, dn, indexed = g.propertyType === PropertyType.INDEXED_GROUP;
   for (i = 1; i <= g.numProperties; i++) {
     p = g.property(i);
+    // a child the scripting API can't read (After Effects (Beta) 27.1's UXP API: the mesh material group is an empty
+    // MaterialAssignmentPropertyGroup proxy, with no name, match name or children) is left out
+    if (!p || typeof p.propertyGroup !== "function") continue;
     if (!all && !walkShows(p, layerOf(p))) continue;
     node = { name: p.name, match_name: p.matchName };
     if (indexed) node.index = i;

@@ -2,17 +2,24 @@
 /**
  * Entry point: runs the AE Motion MCP server on stdio (normally launched by the MCP client).
  *
- *   MCP client --stdio--> this server --HTTP 127.0.0.1 + token--> CEP panel in AE --> ExtendScript
+ *   MCP client --stdio--> this server <--WebSocket 127.0.0.1 + token-- UXP plugin in AE --> host commands
  *
  * See docs/architecture.md.
  */
 import { StdioServerTransport } from "@modelcontextprotocol/server/stdio";
-import { HttpBridge } from "./bridge.js";
+import { WsBridge } from "./bridge.js";
 import { createServer } from "./server.js";
 import { checkForUpdates } from "./update.js";
 import { usage } from "./usage.js";
 
-const { server, renders } = createServer(new HttpBridge());
+const bridge = new WsBridge();
+try {
+  await bridge.start();
+} catch (e) {
+  // every bridged call then answers BRIDGE_DOWN; the server itself (guide, check_for_updates) still works
+  process.stderr.write(`ae-motion: ${(e as Error).message}\n`);
+}
+const { server, renders } = createServer(bridge);
 
 // Stop running aerender jobs when the client disconnects or the server is terminated.
 let shuttingDown = false;
@@ -20,6 +27,7 @@ const shutdown = () => {
   if (shuttingDown) return;
   shuttingDown = true;
   renders.dispose();
+  bridge.close(); // removes servers/<pid>.json, so the plugin stops reconnecting
   usage.flush(); // the last burst of calls, before the panel's meter loses this session
 };
 const shutdownAndExit = () => {

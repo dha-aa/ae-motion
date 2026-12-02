@@ -44,7 +44,7 @@ export const TOOL_MAP: [area: string, rows: [tool: string, use: string][]][] = [
     ["batch", 'several steps in one call; "$1.id" or "$name.id" passes an earlier step\'s result (not preview_frame, run_jsx, open_project)'],
     ["load_tools", "show a tool group the client does not list yet (only listed while some are hidden)"],
     ["check_for_updates", "is a newer ae-motion release out"],
-    ["run_jsx", "raw ExtendScript; last resort when no tool covers it, off unless AE_MCP_ALLOW_JSX=1"],
+    ["run_jsx", "raw JavaScript (After Effects' UXP API); last resort when no tool covers it, off unless AE_MCP_ALLOW_JSX=1"],
   ]],
   ["Look around (read only)", [
     ["get_comp", "one comp's settings and layers, top first (filter by name, kind or at; page with limit / offset)"],

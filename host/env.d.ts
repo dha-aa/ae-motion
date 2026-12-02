@@ -15,8 +15,11 @@ type PropNode = Property<any> | PropertyGroup | MaskPropertyGroup | Layer;
 /** A property value as JSON carries it: number, string, boolean or a number array. */
 type Json = number | string | boolean | null | Json[] | { [key: string]: Json };
 
-// Missing from the After Effects 22.0 declarations (types-for-adobe), present in After Effects.
-interface Application { /** The After Effects install folder. */ path: Folder }
+/** Set (true) by the UXP prelude (uxp/host-prelude.js); undeclared in ExtendScript. aeFile / filePath use it. */
+declare var UXP_HOST: boolean | undefined;
+
+// Missing from the After Effects 22.0 declarations (types-for-adobe), present in After Effects (not in UXP).
+interface Application { /** The After Effects install folder. */ path: Folder | undefined }
 
 /** JSON comes from the json.jsx polyfill (ExtendScript has none). */
 declare var JSON: { parse(text: string): any; stringify(value: any, replacer?: any, space?: string | number): string };

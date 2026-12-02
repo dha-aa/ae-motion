@@ -169,9 +169,9 @@ function soundItem(path: string): FootageItem {
   if (!f.exists) fail("NOT_FOUND", "Sound file not found: " + path, "Check the path; paths must be inside the allowed folders (AE_MCP_ALLOWED_DIRS)");
   for (i = 1; i <= app.project.numItems; i++) {
     it = app.project.item(i);
-    if (it instanceof FootageItem && safe(function () { return (it as FootageItem).file && (it as FootageItem).file!.fsName === f.fsName; })) return it;
+    if (it instanceof FootageItem && safe(function () { return filePath((it as FootageItem).file) === f.fsName; })) return it;
   }
-  io = new ImportOptions(f);
+  io = new ImportOptions(aeFile(f));
   if (!io.canImportAs(ImportAsType.FOOTAGE)) fail("BAD_ARGS", "File cannot be imported: " + path, "Use WAV, AIFF, MP3 or another format After Effects imports");
   io.importAs = ImportAsType.FOOTAGE;
   it = app.project.importFile(io);

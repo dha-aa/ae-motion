@@ -20,7 +20,15 @@ function dispatch(s: string): string {
     try { out = { ok: true, result: fn(msg.args || {}) }; } finally { if (!ro) app.endUndoGroup(); }
   } catch (e: any) {
     if (e && e.aem) out = { ok: false, error: { code: e.code, message: e.message, hint: e.hint } };
-    else out = { ok: false, error: { code: "AE_ERROR", message: String(e && e.message ? e.message : e), hint: "ExtendScript line " + (e && e.line ? e.line : "?") + " of panel/host/host.jsx" } };
+    else out = { ok: false, error: { code: "AE_ERROR", message: String(e && e.message ? e.message : e), hint: where(e) } };
   }
   return JSON.stringify(out);
+}
+
+// Where an unexpected error came from: ExtendScript gives a line of host.jsx, UXP a stack (its first frame).
+function where(e: any): string {
+  var frames;
+  if (e && e.line) return "ExtendScript line " + e.line + " of panel/host/host.jsx";
+  if (e && typeof e.stack === "string") { frames = e.stack.split("\n"); return frames.length > 1 ? "At " + frames[1].replace(/^\s+/, "") : ""; }
+  return "";
 }

@@ -42,3 +42,4 @@ Adobe After Effects Auto-Save/
 # UXP probe (dev only)
 uxp/probe/token.txt
 uxp/probe/report.json
+uxp/plugin/host.js

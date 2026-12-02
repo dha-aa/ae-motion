@@ -330,7 +330,7 @@ C.apply_preset = function (a: Args["apply_preset"]) {
   need(a, ["layer_id", "ffx_path"]);
   var l = getLayer(a.layer_id), f = new File(a.ffx_path);
   if (!f.exists) fail("NOT_FOUND", "Preset not found: " + a.ffx_path, "Pass the full path of an existing .ffx file");
-  l.applyPreset(f);
+  l.applyPreset(aeFile(f));
   return layerRef(l);
 };
 

@@ -17,7 +17,7 @@ C.open_project = function (a: Args["open_project"]) {
   // newProject() returns null when the open project is already a blank one (no items, never saved): it then is the
   // new project that was asked for (seen in AE 26.5 after a project was closed without saving)
   if (fresh) { if (!app.newProject() && !(app.project && !app.project.file && app.project.numItems === 0)) fail("AE_ERROR", "After Effects did not create a new project", "Check After Effects for an open dialog, then try again"); }
-  else if (!app.open(f)) fail("AE_ERROR", "After Effects could not open " + a.path, "The file may be damaged or from a newer After Effects; try opening it by hand");
+  else if (!app.open(aeFile(f!))) fail("AE_ERROR", "After Effects could not open " + a.path, "The file may be damaged or from a newer After Effects; try opening it by hand");
   return C.get_project();
 };
 
@@ -31,8 +31,8 @@ C.save_project = function (a: Args["save_project"]) {
   } else if (!p.file) fail("BAD_ARGS", "Project has never been saved", "Pass a path to Save As");
   // footage no comp uses (imports never placed, sources left behind by replace_source); folders stay
   if (a.clean === true) removed = p.removeUnusedFootage();
-  if (f) p.save(f); else p.save();
-  out = { project_path: p.file ? p.file.fsName : null };
+  if (f) p.save(aeFile(f)); else p.save();
+  out = { project_path: filePath(p.file) };
   if (a.clean === true) out.removed_footage = removed;
   return out;
 };
@@ -127,7 +127,7 @@ C.import_footage = function (a: Args["import_footage"]) {
     for (i = 0; i < list.length; i++) { if (!/[0-9]+\.[A-Za-z0-9]+$/.test(list[i])) fail("BAD_ARGS", "as: sequence needs a numbered frame (e.g. shot_0001.png): " + list[i], "Pass the first frame of the sequence, or leave out as to import a single image"); }
   }
   for (i = 0; i < list.length; i++) {
-    io = new ImportOptions(new File(list[i]));
+    io = new ImportOptions(aeFile(new File(list[i])));
     if (a.as === "sequence") io.sequence = true;
     if (!io.canImportAs(type)) fail("BAD_ARGS", "Cannot import " + list[i] + " as " + (a.as || "footage"), a.as === "comp" || a.as === "comp_cropped" ? "Only layered files (PSD, Illustrator) import as a comp" : "");
     io.importAs = type;
@@ -161,7 +161,7 @@ C.set_item = function (a: Args["set_item"]) {
     if (!(it instanceof FootageItem) || it.mainSource instanceof SolidSource) fail("BAD_ARGS", "file swaps a footage item's file; item " + a.item_id + " is not file footage", "Use replace_source to swap a layer's source for another item");
     f = new File(a.file);
     if (!f.exists) fail("NOT_FOUND", "File not found: " + a.file, "Check the path; paths must be inside the allowed folders (AE_MCP_ALLOWED_DIRS)");
-    if (a.sequence === true) it.replaceWithSequence(f, false); else it.replace(f);
+    if (a.sequence === true) it.replaceWithSequence(aeFile(f), false); else it.replace(aeFile(f));
   } else if (has(a, "sequence")) fail("BAD_ARGS", "sequence goes with file");
   if (has(a, "name")) it.name = a.name;
   if (has(a, "comment")) it.comment = a.comment;

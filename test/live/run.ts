@@ -294,7 +294,9 @@ check("meshes: add_layer picks the renderer that draws them; on a new comp's ren
     const m = await call("add_layer", { comp_id: mc, kind: "mesh", options: { name: "Box", color: [1, 0, 0], position: [320, 180, 0], mesh: { type: "cube", roughness: 60, emission: [1, 0, 0] } } });
     expect(m.renderer_changed?.to === "ADBE Calder" && (await renderer()).value.result === "ADBE Calder", "add_layer moved the comp to the mesh renderer and said so", m);
     const px = await shot();
-    expect(px(320, 180)[0] > 100 && px(320, 180)[1] < 90, "the mesh is drawn, in its color", px(320, 180));
+    // After Effects (Beta) 27.1's UXP API can't reach the mesh material: add_layer then says so, and the mesh is drawn grey
+    if (m.note) expect(/material/.test(m.note) && px(320, 180).some((v, i) => Math.abs(v - bg[i]) > 40), "the mesh is drawn; its colour could not be set and the result says so", { m, px: px(320, 180) });
+    else expect(px(320, 180)[0] > 100 && px(320, 180)[1] < 90, "the mesh is drawn, in its color", px(320, 180));
     expect(JSON.stringify(px(20, 20)) === JSON.stringify(bg), "around it the comp's background", px(20, 20));
     const got = await call("get_layer", { layer_id: m.id });
     expect(got.kind === "mesh" && got.bounds === null, "kind mesh, no content box", got);
@@ -397,8 +399,8 @@ check("run_jsx: refused unless enabled; when enabled it runs, returns values as 
     expect((await on.call("get_project", { name: "jsx refused" })).value.items.length === 0, "nothing ran while it was disabled");
     const thrown = await on.call("run_jsx", { code: "throw new Error('boom')" });
     expect(thrown.isError && thrown.value.error.code === "AE_ERROR" && /boom/.test(thrown.value.error.message), "a thrown error is AE_ERROR with its message", thrown.value);
-    const bad = await on.call("run_jsx", { code: "var long = 1;" }); // a Java reserved word: ExtendScript refuses the script
-    expect(bad.isError && bad.value.error.code === "AE_ERROR", "a script ExtendScript cannot parse is AE_ERROR", bad.value);
+    const bad = await on.call("run_jsx", { code: "var x = ;" }); // no JavaScript engine parses this
+    expect(bad.isError && bad.value.error.code === "AE_ERROR", "a script that does not parse is AE_ERROR", bad.value);
   } finally { off.close(); on.close(); }
 });
 
@@ -501,15 +503,22 @@ check("preview_frame returns one tiled image for several times", async () => {
 // Undo and reads go through AppleScript's DoScript (macOS), outside the panel: an Undo run inside run_jsx's undo group
 // does not act like Edit > Undo. After Effects 26.x is "Adobe After Effects 2026".
 const AS_OUT = path.join(os.tmpdir(), "ae-motion-live-doscript.txt");
+// The After Effects that is running ("Adobe After Effects 2027", "Adobe After Effects (Beta)"), from its process path.
+function runningAeApp(): string {
+  const ps = execFileSync("ps", ["-axo", "command"], { encoding: "utf8" });
+  const m = /\/Applications\/[^\n]*?\/(Adobe After Effects[^/\n]*)\.app\/Contents\/MacOS\/After Effects/.exec(ps);
+  return m ? m[1] : `Adobe After Effects 20${String(status.value.ae_version).split(".")[0]}`;
+}
 function viaAppleScript(code: string): Json {
   try { fs.rmSync(AS_OUT); } catch {}
   const js = `var f = new File(${JSON.stringify(AS_OUT)}); f.open("w"); f.write((function () { ${code} })()); f.close();`;
-  const app = `Adobe After Effects 20${String(status.value.ae_version).split(".")[0]}`;
+  const app = runningAeApp();
   execFileSync("osascript", ["-e", `tell application ${JSON.stringify(app)} to DoScript ${JSON.stringify(js)}`], { timeout: 30_000 });
   return JSON.parse(fs.readFileSync(AS_OUT, "utf8"));
 }
 const compState = (c: number, undo: boolean): Json =>
-  viaAppleScript(`${undo ? "app.executeCommand(16); " : ""}var c = app.project.itemByID(${c}); return JSON.stringify({ layers: c.numLayers, rf: c.resolutionFactor[0] });`);
+  // plain ExtendScript has no JSON (the CEP panel used to load a polyfill into it): build the text by hand
+  viaAppleScript(`${undo ? "app.executeCommand(16); " : ""}var c = app.project.itemByID(${c}); return '{"layers":' + c.numLayers + ',"rf":' + c.resolutionFactor[0] + '}';`);
 
 check("preview_frame leaves the undo history and the comp's resolution as they were", async () => {
   if (process.platform !== "darwin") return; // needs AppleScript

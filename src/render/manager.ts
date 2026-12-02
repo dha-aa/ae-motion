@@ -135,7 +135,10 @@ interface PreparedRender {
   project_path: string;
   comp_name: string;
   total_frames: number;
-  aerender_dir: string;
+  /** null under UXP (no app.path): findAerender searches the install folders. */
+  aerender_dir: string | null;
+  /** After Effects (Beta) is running: its aerender comes first (a Beta project may not open in the release). */
+  ae_beta?: boolean;
   /** Older hosts leave these out; then aerender's own time span is used and the length check is skipped. */
   frame_rate?: number;
   display_start_frame?: number;
@@ -165,9 +168,9 @@ export class RenderManager {
 
     const prep = await this.bridge.run("prepare_render", { comp_id: a.comp_id, ...(a.software === undefined ? {} : { software: a.software }) });
     if (!prep.ok) throw new AeToolError(prep.error.code, prep.error.message, prep.error.hint);
-    const { project_path, comp_name, total_frames, aerender_dir, frame_rate, display_start_frame } = prep.result as PreparedRender;
+    const { project_path, comp_name, total_frames, aerender_dir, frame_rate, display_start_frame, ae_beta } = prep.result as PreparedRender;
 
-    const bin = findAerender(aerender_dir);
+    const bin = findAerender(aerender_dir, ae_beta === true);
     // delivering renders a ProRes master next to the target and encodes it afterwards; audio_only renders AIFF
     const renderPath = a.deliver ? out.replace(/(\.[^./\\]+)?$/, ".master.mov") : out;
     const om = a.om_template ?? (a.deliver ? "High Quality" : a.audio_only ? "AIFF 48kHz" : undefined);

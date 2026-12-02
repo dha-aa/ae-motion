@@ -3,7 +3,7 @@
 // The server waits for the PNG afterwards: saveFrameToPng can return before the file is fully written.
 C.preview_frame = function (a: HostArgs["preview_frame"]) {
   need(a, ["comp_id", "time", "output_path"]);
-  var comp = getComp(a.comp_id), f = new File(a.output_path), rf, want, raise, out: Obj, scene;
+  var comp = getComp(a.comp_id), f = new File(a.output_path), rf, want, raise, out: Obj, scene, dc: any;
   if (typeof comp.saveFrameToPng !== "function") fail("UNSUPPORTED", "comp.saveFrameToPng is not available in this After Effects version", "Update After Effects");
   if (!f.parent.exists) f.parent.create();
   try { comp.openInViewer(); } catch (e) {}
@@ -19,7 +19,8 @@ C.preview_frame = function (a: HostArgs["preview_frame"]) {
   rf = safe(function () { return comp.resolutionFactor; });
   raise = !!rf && (rf[0] > want || rf[1] > want);
   if (raise) comp.resolutionFactor = [Math.min(rf![0], want), Math.min(rf![1], want)];
-  try { comp.saveFrameToPng(a.time, f); } finally { if (raise) comp.resolutionFactor = rf!; }
+  // UXP returns a DeferredCall: wait() returns once the PNG is written (ExtendScript returns earlier; the server waits)
+  try { dc = comp.saveFrameToPng(a.time, aeFile(f)); if (dc && typeof dc.wait === "function") dc.wait(); } finally { if (raise) comp.resolutionFactor = rf!; }
   out = { path: f.fsName, exists: f.exists };
   scene = sceneAt(comp, a.time);
   if (scene) out.scene = scene;
@@ -54,8 +55,8 @@ C.prepare_render = function (a: HostArgs["prepare_render"]) {
   if (has(a, "software")) app.project.gpuAccelType = a.software ? GpuAccelType.SOFTWARE : gpuRenderer();
   app.project.save();
   return {
-    project_path: app.project.file.fsName, comp_name: comp.name,
-    total_frames: Math.round(comp.duration * comp.frameRate), aerender_dir: appDir(),
+    project_path: filePath(app.project.file), comp_name: comp.name,
+    total_frames: Math.round(comp.duration * comp.frameRate), aerender_dir: appDir(), ae_beta: safe(function () { return (app as any).isBeta === true; }) === true,
     frame_rate: comp.frameRate, display_start_frame: Math.round(comp.displayStartTime * comp.frameRate),
     software: app.project.gpuAccelType === GpuAccelType.SOFTWARE
   };

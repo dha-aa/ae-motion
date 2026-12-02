@@ -45,11 +45,19 @@ Work on the move happens on the `uxp-migration` branch and is not released until
 - **The panel.** The status UI, token meter and Update button move to UXP's HTML/Spectrum UI, and the Update button can't run `scripts/update.ts` and the installer the way the CEP panel's Node can.
 - **Mostly unchanged.** The MCP server in `src/`: tool definitions, schemas, sandboxing, `batch`, rendering through `aerender` and the ffmpeg checks.
 
+### Progress on `uxp-migration`
+
+- **Working end to end** in After Effects (Beta) 27.1: MCP server <- WebSocket (`WsBridge`, `src/bridge.ts`) <- UXP plugin (`uxp/plugin/`) -> host commands. The live tests pass, 35/35 (`node test/live/run.ts --yes`), the same suite 2.28.0 passed under CEP in AE 27.0.
+- **One host source.** `uxp/plugin/host.js` is the same compiled `host/` code as `panel/host/host.jsx`, wrapped by `uxp/host-prelude.js` (classes and enums from the module, `KeyframeEase` influence, `instanceof` across the class family, `File` / `Folder` over `fs`). The UXP quirks are in `host/CLAUDE.md`.
+- **Better than CEP:** `preview_frame` waits for the PNG in After Effects (`DeferredCall.wait()`); a TIMEOUT says exactly whether the command started (the plugin reports it) and a queued one is dropped; render_start picks the running Beta's aerender; errors carry a stack.
+- **Worse, Adobe's gap:** the mesh material can't be reached (an empty proxy in 27.1's UXP API): meshes are made, but colour and material are not set, and `add_layer` says so.
+
 ### Next steps
 
-1. Probe the rest (documented API only; `run_jsx` becomes JavaScript against the UXP API): explicit `network.domains` after a clean Unload/Load, `app.open`, layer styles and 3D views through menu commands.
-2. Choose the host build: compile `host/` to modern JavaScript for UXP with a small shim (app, classes and enums from the module, paths instead of `File`), keeping one source.
-3. Flip the bridge in `src/bridge.ts` (WebSocket server, token check) and build the UXP panel.
-4. Port `host/`, re-check the quirks in `host/CLAUDE.md`, update the mocks and the live tests.
+1. Remove CEP: `panel/`, `HttpBridge`, `test/panel.test.ts`, the CEP parts of the installers and `scripts/check.ts` (and find out whether UXP still needs "Allow Scripts to Write Files and Access Network").
+2. Install for users: the release After Effects can't load development plugins (the UXP Developer Tool only connects to the Beta), so the installer must install the plugin itself (a `.ccx`, or the plugin folder plus `UXP/PluginsInfo/v1/aftereffects.json` as Creative Cloud does) and that has to be checked in the release After Effects.
+3. Update button: the plugin can't run processes; ask a connected server to run `scripts/update.ts`.
+4. Docs (README, INSTALL.md, docs/setup.md, docs/architecture.md, docs/tools.md), the run-ae-motion skill's `reload-host`, and the CHANGELOG.
+5. Re-check the mesh material in each new After Effects (Beta).
 
 CEP keeps working on `main` meanwhile; leave a margin before December 2028, when users would otherwise have to turn CEP back on themselves.

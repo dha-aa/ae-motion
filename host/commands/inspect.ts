@@ -24,7 +24,7 @@ C.get_project = function (a?: Args["get_project"]) {
     items.push(o);
   }
   o = {
-    ae_version: app.version, project_path: p.file ? p.file.fsName : null, active_comp_id: (ai instanceof CompItem) ? ai.id : null,
+    ae_version: app.version, project_path: filePath(p.file), active_comp_id: (ai instanceof CompItem) ? ai.id : null,
     num_items: p.numItems, items: items, layers_listed: withLayers
   };
   if (n !== items.length) { o.matched = n; if (off + items.length < n) o.next_offset = off + items.length; }

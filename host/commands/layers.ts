@@ -50,21 +50,29 @@ function checkMesh(comp: CompItem, o: NonNullable<Args["add_layer"]["options"]>)
 }
 
 // Base color and material of a new mesh. Emission intensity starts at 0, so an emission color alone would not show.
-function setMeshMaterial(l: AVLayer, color: number[] | undefined, mesh: NonNullable<NonNullable<Args["add_layer"]["options"]>["mesh"]>): void {
-  var mat = l.property("ADBE3D Para Mat Parade").property(1);
+// Returns a note when colour or material was asked for but can't be set: in After Effects (Beta) 27.1's UXP API the
+// "ADBE3D Para Mat Parade" group is an empty MaterialAssignmentPropertyGroup proxy (no property(), no children).
+function setMeshMaterial(l: AVLayer, color: number[] | undefined, mesh: NonNullable<NonNullable<Args["add_layer"]["options"]>["mesh"]>): string | null {
+  var group = l.property("ADBE3D Para Mat Parade"), mat;
+  if (!group || typeof group.property !== "function") {
+    return color || has(mesh, "roughness") || has(mesh, "metallic") || mesh.emission || has(mesh, "emission_intensity")
+      ? "The mesh's colour and material were not set: this After Effects version's scripting API can't reach the mesh material" : null;
+  }
+  mat = group.property(1);
   if (color) mat.property("ADBE3D Base Color").setValue([color[0], color[1], color[2], 1]);
   if (has(mesh, "roughness")) mat.property("ADBE3D Roughness").setValue(mesh.roughness);
   if (has(mesh, "metallic")) mat.property("ADBE3D Metallic").setValue(mesh.metallic);
   if (mesh.emission) mat.property("ADBE3D Emission").setValue([mesh.emission[0], mesh.emission[1], mesh.emission[2], 1]);
   if (has(mesh, "emission_intensity")) mat.property("ADBE3D Emission Intensity").setValue(mesh.emission_intensity);
   else if (mesh.emission) mat.property("ADBE3D Emission Intensity").setValue(100);
+  return null;
 }
 
 C.add_layer = function (a: Args["add_layer"]) {
   need(a, ["comp_id", "kind"]);
   var comp = getComp(a.comp_id), o = a.options || {}, kind = a.kind, dur = has(o, "duration") ? o.duration : comp.duration,
     center = o.center || [comp.width / 2, comp.height / 2], l, item, col, size, lt, styled = null, styleArgs: Obj, k, kept, out, fit: AVLayer | null = null,
-    src: AVItem, sw: number, fitScale: number | null = null, rendererWas: string | null = null;
+    src: AVItem, sw: number, fitScale: number | null = null, rendererWas: string | null = null, meshNote: string | null = null;
   if (o.text_style && kind !== "text") fail("BAD_ARGS", "text_style is for text layers", "Use kind: text, or leave text_style out");
   if (o.mesh && kind !== "mesh") fail("BAD_ARGS", "mesh is for mesh layers", "Use kind: mesh, or leave mesh out");
   if (kind === "mesh") checkMesh(comp, o);
@@ -119,7 +127,7 @@ C.add_layer = function (a: Args["add_layer"]) {
       if (comp.renderer !== MESH_RENDERER) fail("AE_ERROR", "After Effects kept the comp on " + comp.renderer + ", which draws no meshes");
     }
     l = comp.layers.addParametricMesh!(o.name || "Mesh", (ParametricMeshType as any)[MESH_TYPES[(o.mesh && o.mesh.type) || "cube"]]);
-    setMeshMaterial(l, o.color, o.mesh || {});
+    meshNote = setMeshMaterial(l, o.color, o.mesh || {});
     if (has(o, "duration")) l.outPoint = l.inPoint + o.duration!;
   } else { fail("BAD_ARGS", "Unknown layer kind: " + kind); }
   if (o.name) l.name = o.name;
@@ -162,6 +170,7 @@ C.add_layer = function (a: Args["add_layer"]) {
   if (fitScale !== null) out.scale = Math.round(fitScale * 1000) / 1000;
   if (styled && styled.skipped) out.skipped = styled.skipped;
   if (rendererWas !== null) out.renderer_changed = { from: rendererWas, to: MESH_RENDERER }; // it changes how the comp's other 3D layers draw
+  if (meshNote) out.note = meshNote;
   return out;
 };
 

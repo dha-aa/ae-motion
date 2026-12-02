@@ -19,6 +19,13 @@ function need<T, K extends keyof T & string>(a: T, names: K[]): asserts a is Wit
 // Run fn and return its result, or undefined if it throws (for optional DOM reads that differ between versions).
 function safe<T>(fn: () => T): T | undefined { try { return fn(); } catch (e) { return undefined; } }
 
+// Files at the After Effects boundary. ExtendScript (CEP) passes and returns File objects; the UXP API passes and
+// returns path strings (UXP_HOST is set by the UXP prelude, uxp/host-prelude.js). File itself is a small fs-backed
+// stand-in under UXP, so host code keeps using new File(path).exists / .fsName.
+function aeFile(f: File): any { return typeof UXP_HOST !== "undefined" ? f.fsName : f; }
+// A file After Effects returned (project.file, FootageItem.file) as a path, or null when there is none.
+function filePath(f: File | string | null | undefined): string | null { return !f ? null : typeof f === "string" ? f : f.fsName; }
+
 // After Effects returns array-like values; copy them into plain arrays so they serialize.
 function copyArr<T>(v: ArrayLike<T>): T[] { var o: T[] = [], i; for (i = 0; i < v.length; i++) o.push(v[i]); return o; }
 
@@ -30,4 +37,5 @@ function snapT(comp: CompItem, t: number): number { var fd = comp.frameDuration;
 
 // The After Effects install folder (render_start looks for aerender near it).
 // app.path is a Folder object; new Folder(app.path) gives a bogus temp path, so read fsName directly.
-function appDir(): string { var p = app.path; return p && p.fsName ? p.fsName : new Folder(String(p)).fsName; }
+// UXP has no app.path: null, and the server finds aerender by itself.
+function appDir(): string | null { var p = app.path; if (!p) return null; return p.fsName ? p.fsName : new Folder(String(p)).fsName; }

@@ -10,6 +10,7 @@ import { spawn } from "node:child_process";
 import type { AddressInfo } from "node:net";
 import type { CallToolResult } from "@modelcontextprotocol/server";
 import { PNG } from "pngjs";
+import { startFakePlugin, type Out } from "./fake-plugin.ts";
 
 /** A JSON-RPC reply from the server; `result` is a CallToolResult for tools/call. */
 type RpcReply = { id?: number; result?: CallToolResult; error?: { code: number; message: string } };
@@ -19,59 +20,55 @@ if (process.platform === "win32") { console.log("SKIP  render tests (need bash)"
 const DIR = fs.mkdtempSync(path.join(os.tmpdir(), "ae-motion-render-"));
 const SERVER = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "dist", "index.js");
 const { DESIGN_RULES, RUN_JSX_RULE } = await import(new URL("../dist/prompts.js", import.meta.url).href) as { DESIGN_RULES: string; RUN_JSX_RULE: string };
-const TOKEN = "testtoken";
 let prepareOk = true;
 let prepareFps: number | undefined; // set: prepare_render reports a frame rate (and 240 frames), so the server passes a range
 const received: Record<string, Json> = {}; // command -> args of the last call the fake bridge received
 const calls: string[] = []; // every command the fake bridge received, in order
 let reviewTextOld = false; // review_text is unknown, as in a host.jsx from before it
-let heldClosed = 0; // held commands (split_layer at time 99) whose request the server closed without an answer
+let heldClosed = 0; // held commands (split_layer at time 99) the server cancelled before they started
 
-const bridge = http.createServer((req, res) => {
-  let body = "";
-  req.on("data", (c) => (body += c));
-  req.on("end", () => {
-    res.setHeader("content-type", "application/json");
-    if (req.headers["x-ae-token"] !== TOKEN) { res.statusCode = 401; return res.end("{}"); }
-    const { cmd, args } = JSON.parse(body);
-    received[cmd] = args;
-    calls.push(cmd);
-    // never answered: stands for a command waiting in the panel's queue, which the panel drops once its request closes
-    if (cmd === "split_layer" && args.time === 99) { res.on("close", () => { heldClosed++; }); return; }
-    if (cmd === "get_project" && args.name === "HOLD") { res.on("close", () => { heldClosed++; }); return; } // a server-side tool
-    if (cmd === "run_jsx") return res.end(JSON.stringify({ ok: true, result: { result: "x".repeat(30000) } })); // a read over CHARACTER_LIMIT
-    if (cmd === "get_text" && args.layer_id === 777) return res.end(JSON.stringify({ ok: false, error: { code: "NOT_FOUND", message: "No text: " + "y".repeat(30000), hint: "Use get_comp" } }));
-    if (cmd === "add_layer") return res.end(JSON.stringify({ ok: true, result: { id: 42, name: args.options?.name ?? "L" } }));
-    if (cmd === "delete_layer" && args.layer_id === 13) return res.end(JSON.stringify({ ok: false, error: { code: "NOT_FOUND", message: "No layer with id 13", hint: "Use get_comp" } }));
-    if (cmd === "prepare_render") {
-      if (!prepareOk) return res.end(JSON.stringify({ ok: false, error: { code: "BAD_ARGS", message: "Project has never been saved" } }));
-      if (prepareFps) return res.end(JSON.stringify({ ok: true, result: { project_path: "/tmp/x.aep", comp_name: "C", total_frames: 240, aerender_dir: DIR, frame_rate: prepareFps, display_start_frame: 0 } }));
-      return res.end(JSON.stringify({ ok: true, result: { project_path: "/tmp/x.aep", comp_name: "C", total_frames: 10, aerender_dir: DIR } }));
-    }
-    if (cmd === "save_project") { fs.writeFileSync(path.join(DIR, "proj.aep"), "aep v" + calls.length); return res.end(JSON.stringify({ ok: true, result: { project_path: path.join(DIR, "proj.aep") } })); }
-    if (cmd === "get_selection") return res.end(JSON.stringify({ ok: false, error: { code: "AE_ERROR", message: "boom", hint: "try again" } }));
-    if (cmd === "beat_markers") return res.end(JSON.stringify({ ok: true, result: { times: "x".repeat(30000) } })); // a mutating tool over CHARACTER_LIMIT
-    if (cmd === "list_properties") return res.end(JSON.stringify({ ok: true, result: { properties: "x".repeat(30000) } })); // over CHARACTER_LIMIT
-    if (cmd === "preview_frame") {
-      // After Effects writes the PNG after the command returns (a moment for light frames, seconds for heavy 3D ones):
-      // half the file at 300 ms and the rest at 700 ms, so a server that took the half-written file would fail
-      const png = PNG.sync.write(Object.assign(new PNG({ width: 64, height: 36 }), { data: Buffer.alloc(64 * 36 * 4, 200) }));
-      setTimeout(() => fs.writeFileSync(args.output_path, png.subarray(0, png.length >> 1)), 300);
-      setTimeout(() => fs.writeFileSync(args.output_path, png), 700);
-      return res.end(JSON.stringify({ ok: true, result: args.time >= 5 ? { scene: "S02 Gold" } : {} }));
-    }
-    // review_motion's host review (already sorted: warnings first, then by time) and review_text before it (small
-    // text; comp 2 has a reveal from before 2.8.2, whose length it reads)
-    if (cmd === "review_text" && reviewTextOld) return res.end(JSON.stringify({ ok: false, error: { code: "BAD_ARGS", message: "Unknown command: review_text" } }));
-    if (cmd === "review_text" && args.comp_id === 3) return res.end(JSON.stringify({ ok: false, error: { code: "NOT_FOUND", message: "No comp with id 3" } }));
-    if (cmd === "review_text" && args.comp_id === 2) return res.end(JSON.stringify({ ok: true, result: { issues: [], reveal_units: { "7": 12 } } }));
-    if (cmd === "review_motion") return res.end(JSON.stringify({ ok: true, result: { issues: [{ type: "late_start", severity: "warn", t: 0 }, { type: "linear", severity: "warn", t: 2 }], stats: { layers: 3 } } }));
-    if (cmd === "review_text") return res.end(JSON.stringify({ ok: true, result: { issues: [{ type: "small_text", severity: "warn", layer_id: 5, size: 12, t: [] }] } }));
-    res.end(JSON.stringify({ ok: true, result: {} }));
-  });
-});
-await new Promise<void>((r) => bridge.listen(0, "127.0.0.1", () => r()));
-fs.writeFileSync(path.join(DIR, "bridge.json"), JSON.stringify({ port: (bridge.address() as AddressInfo).port, token: TOKEN }));
+// The fake After Effects: answers a command (null: never answered, a command still waiting in the plugin's queue).
+function handle(cmd: string, args: Json): Json | null {
+  // never answered: stands for a command waiting in the plugin's queue, which the plugin drops when the server cancels it
+  if (cmd === "split_layer" && args.time === 99) return null;
+  if (cmd === "get_project" && args.name === "HOLD") return null; // a server-side tool
+  if (cmd === "run_jsx") return { ok: true, result: { result: "x".repeat(30000) } }; // a read over CHARACTER_LIMIT
+  if (cmd === "get_text" && args.layer_id === 777) return { ok: false, error: { code: "NOT_FOUND", message: "No text: " + "y".repeat(30000), hint: "Use get_comp" } };
+  if (cmd === "add_layer") return { ok: true, result: { id: 42, name: args.options?.name ?? "L" } };
+  if (cmd === "delete_layer" && args.layer_id === 13) return { ok: false, error: { code: "NOT_FOUND", message: "No layer with id 13", hint: "Use get_comp" } };
+  if (cmd === "prepare_render") {
+    if (!prepareOk) return { ok: false, error: { code: "BAD_ARGS", message: "Project has never been saved" } };
+    if (prepareFps) return { ok: true, result: { project_path: "/tmp/x.aep", comp_name: "C", total_frames: 240, aerender_dir: DIR, frame_rate: prepareFps, display_start_frame: 0 } };
+    return { ok: true, result: { project_path: "/tmp/x.aep", comp_name: "C", total_frames: 10, aerender_dir: DIR } };
+  }
+  if (cmd === "save_project") { fs.writeFileSync(path.join(DIR, "proj.aep"), "aep v" + calls.length); return { ok: true, result: { project_path: path.join(DIR, "proj.aep") } }; }
+  if (cmd === "get_selection") return { ok: false, error: { code: "AE_ERROR", message: "boom", hint: "try again" } };
+  if (cmd === "beat_markers") return { ok: true, result: { times: "x".repeat(30000) } }; // a mutating tool over CHARACTER_LIMIT
+  if (cmd === "list_properties") return { ok: true, result: { properties: "x".repeat(30000) } }; // over CHARACTER_LIMIT
+  if (cmd === "preview_frame") {
+    // After Effects writes the PNG after the command returns (a moment for light frames, seconds for heavy 3D ones):
+    // half the file at 300 ms and the rest at 700 ms, so a server that took the half-written file would fail
+    const png = PNG.sync.write(Object.assign(new PNG({ width: 64, height: 36 }), { data: Buffer.alloc(64 * 36 * 4, 200) }));
+    setTimeout(() => fs.writeFileSync(args.output_path, png.subarray(0, png.length >> 1)), 300);
+    setTimeout(() => fs.writeFileSync(args.output_path, png), 700);
+    return { ok: true, result: args.time >= 5 ? { scene: "S02 Gold" } : {} };
+  }
+  // review_motion's host review (already sorted: warnings first, then by time) and review_text before it (small
+  // text; comp 2 has a reveal from before 2.8.2, whose length it reads)
+  if (cmd === "review_text" && reviewTextOld) return { ok: false, error: { code: "BAD_ARGS", message: "Unknown command: review_text" } };
+  if (cmd === "review_text" && args.comp_id === 3) return { ok: false, error: { code: "NOT_FOUND", message: "No comp with id 3" } };
+  if (cmd === "review_text" && args.comp_id === 2) return { ok: true, result: { issues: [], reveal_units: { "7": 12 } } };
+  if (cmd === "review_motion") return { ok: true, result: { issues: [{ type: "late_start", severity: "warn", t: 0 }, { type: "linear", severity: "warn", t: 2 }], stats: { layers: 3 } } };
+  if (cmd === "review_text") return { ok: true, result: { issues: [{ type: "small_text", severity: "warn", layer_id: 5, size: 12, t: [] }] } };
+  return { ok: true, result: {} };
+}
+
+// the fake UXP plugin (test/fake-plugin.ts): records every command, then answers it with handle()
+const plugin = startFakePlugin(DIR, (cmd, args) => {
+  received[cmd] = args;
+  calls.push(cmd);
+  return handle(cmd, args) as Out | null;
+}, () => { heldClosed++; });
 
 const fake = path.join(DIR, "aerender");
 fs.writeFileSync(fake, `#!/bin/bash\necho $$ > ${DIR}/aerender.pid\necho "$@" > ${DIR}/aerender.args\nif [ "$FAKE_MODE" = "dir" ]; then\n  while [ "$1" != "-output" ]; do shift; done\n  mkdir -p "$2"; printf data > "$2/part"; echo "PROGRESS: finished"; exit 0\nfi\nif [ "$FAKE_MODE" = "write" ] || [ "$FAKE_MODE" = "gpu" ]; then\n  while [ "$1" != "-output" ]; do shift; done\n  out="$2"\n  if [ "$FAKE_MODE" = "gpu" ]; then echo "PROGRESS:  0:00:29:00 (870): 0 Seconds"; echo "PROGRESS:  After Effects has encountered a failure (code: 19969) related to GPU-enabled effects on this frame. This is likely because your GPU is out of memory."; fi\n  echo "PROGRESS: finished"; printf data > "\${out%.*}.mp4"; exit 0\nfi\nif [ "$FAKE_MODE" = "progress" ]; then\n  sleep 0.6; for f in 1 2 3 4; do echo "PROGRESS:  0:00:00:0$f ($f): 0 Seconds"; sleep 0.25; done\nfi\nexec sleep 300\n`, { mode: 0o755 });
@@ -856,6 +853,6 @@ const results: [name: string, pass: boolean, detail?: string][] = [];
 }
 
 for (const [name, ok, detail] of results) console.log((ok ? "PASS" : "FAIL") + "  " + name + (ok || !detail ? "" : "\n      " + detail));
-bridge.close();
+plugin.close();
 fs.rmSync(DIR, { recursive: true, force: true });
 process.exit(results.every((x) => x[1]) ? 0 : 1);

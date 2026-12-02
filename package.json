@@ -41,11 +41,13 @@
   "dependencies": {
     "@modelcontextprotocol/server": "^2.4.0",
     "pngjs": "^7.0.0",
+    "ws": "^8.23.1",
     "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/node": "^22.20.7",
     "@types/pngjs": "^6.0.5",
+    "@types/ws": "^8.18.2",
     "ajv": "^8.20.0",
     "types-for-adobe": "^7.2.6",
     "typescript": "^7.0.2",

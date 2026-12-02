@@ -34,7 +34,12 @@ export function registerProjectTools(r: ToolRegistry): void {
     { path: z.string().optional().describe("Save As this .aep / .aepx (default: save in place)"), overwrite: z.boolean().optional().describe("Replace an existing file at path"), clean: z.boolean().optional().describe("First remove footage no comp uses"), snapshot: z.boolean().optional().describe("Also keep a numbered copy in snapshots/"), note: z.string().max(60).optional().describe("Label for the snapshot's file name") },
     async (a) => {
       const args: Record<string, unknown> = {};
-      if (a.path !== undefined) args.path = toAe(assertAllowed(a.path));
+      if (a.path !== undefined) {
+        const target = assertAllowed(a.path);
+        // the host can't create folders under UXP (no synchronous mkdir there), so the folder is made here
+        if (/\.aepx?$/i.test(target)) fs.mkdirSync(path.dirname(target), { recursive: true });
+        args.path = toAe(target);
+      }
       if (a.overwrite !== undefined) args.overwrite = a.overwrite;
       if (a.clean !== undefined) args.clean = a.clean;
       const res = await r.deps.bridge.run("save_project", args);
