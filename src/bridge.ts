@@ -51,6 +51,8 @@ function cancelled(command: string, sent: boolean): BridgeResult {
 //   server -> plugin  {t:"auth", proof: sha256(token ":server:" plugin nonce)}
 //   server -> plugin  {t:"cmd", id, cmd, args}      plugin -> server {t:"started", id} then {t:"result", id, out}
 //   server -> plugin  {t:"cancel", id}              (timeout or client cancel: a command that has not started is dropped)
+//   plugin -> server  {t:"update"}                  (the panel's Update button: a UXP plugin can't start processes)
+//   server -> plugin  {t:"update-log", text} ... then {t:"update-done", code}
 // ---------------------------------------------------------------------------------------------------------------
 
 /** The ports the plugin's manifest allows (uxp/plugin/manifest.json lists the same range). */
@@ -79,6 +81,8 @@ export class WsBridge implements Bridge {
   private readonly listeners: http.Server[] = [];
   private seq = 0;
   private file: string | null = null;
+  /** Runs the update when the plugin's Update button asks (src/index.ts sets it to runUpdate); send goes to that plugin. */
+  onUpdate: ((send: (msg: Record<string, unknown>) => void) => void) | null = null;
 
   /** Listen and announce this server to the plugin. Resolves with the port. */
   async start(first: number = UXP_PORTS.first, count: number = UXP_PORTS.count): Promise<number> {
@@ -156,6 +160,12 @@ export class WsBridge implements Bridge {
         conn.info = m.plugin ?? {};
         conn.since = Date.now();
         for (const w of this.waiting) w();
+        return;
+      }
+      if (m.t === "update") {
+        const send = (msg: Record<string, unknown>) => { if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(msg)); };
+        if (this.onUpdate) this.onUpdate(send);
+        else send({ t: "update-done", code: 1, text: "This server can't run updates" });
         return;
       }
       const s = typeof m.id === "number" ? this.sent.get(m.id) : undefined;

@@ -13,6 +13,9 @@
   #update { color: #ffd479; }
   h2 { font-size: 12px; margin: 12px 0 4px; }
   .big { color: #ffd479; font-weight: 600; }
+  .actions { margin-top: 8px; }
+  #update-log { margin: 6px 0 0; padding: 6px; background: #1b1b1b; white-space: pre-wrap; font-size: 11px; color: #bbb; }
+  #update-log.bad { color: #ff8a80; }
 </style>
 </head>
 <body>
@@ -26,6 +29,8 @@
   <h2 title="Estimated tokens ae-motion adds to the model's context: tool results and its tool definitions.">Tokens (estimate)</h2>
   <div class="row"><span class="k">This session</span><span id="tok-session" class="big">-</span></div>
   <div class="row"><span class="k">Tool definitions</span><span id="tok-defs">-</span></div>
+  <div class="actions" id="update-actions" style="display:none"><button id="update-btn">Update</button></div>
+  <pre id="update-log" style="display:none"></pre>
   <script src="main.js"></script>
 </body>
 </html>

@@ -11,7 +11,9 @@
 // TIMEOUT error then says exactly whether the command ran.
 //
 // The panel shows the bridge state, the token meter (usage/<pid>.json, written by the servers) and an update line
-// (update.json, written by the servers' daily check). Only Adobe's documented UXP API is used.
+// (update.json, written by the servers' daily check). Its Update button asks a connected server to run the update (a
+// UXP plugin can't start processes): scripts/update.ts, the newest release tag and then the installer, whose output
+// comes back line by line. Only Adobe's documented UXP API is used.
 const fs = require("fs");
 const os = require("os");
 const host = require("./host.js");
@@ -104,6 +106,15 @@ function connect(key, port, token, fails) {
       pump();
     } else if (m.t === "cancel") {
       for (const q of queue) if (q.conn === c && q.id === m.id) q.cancelled = true;
+    } else if (m.t === "update-log") {
+      showLog(String(m.text));
+    } else if (m.t === "update-done") {
+      updating = false;
+      if (m.text) showLog(String(m.text));
+      if (m.code === 0) showLog("Installed. Restart After Effects and your AI client (Claude Code / Claude Desktop) to use the new version.");
+      else showLog("Update failed (exit " + m.code + "). Fix the error above, or update by hand (docs/setup.md, Updating).", true);
+      const b = $("update-btn");
+      if (b) b.disabled = false;
     }
   };
   ws.onclose = () => {
@@ -169,12 +180,53 @@ function newer(a, b) {
   return false;
 }
 function checkUpdate() {
-  const info = readJson(DIR + "/update.json"), row = $("update-row");
-  if (!row) return;
+  const info = readJson(DIR + "/update.json"), row = $("update-row"), actions = $("update-actions");
+  if (!row || !actions) return;
   if (info && info.latest && newer(info.latest, host.version)) {
-    text("update", "v" + info.latest + " available: run the installer again");
+    text("update", "v" + info.latest + " available");
+    if (!armed && !updating) text("update-btn", "Update to v" + info.latest);
     row.style.display = "";
-  } else row.style.display = "none";
+    actions.style.display = "";
+  } else {
+    row.style.display = "none";
+    if (!updating) actions.style.display = "none";
+  }
+}
+
+// ----- Update button: two clicks (the first arms it for a few seconds), then a connected server runs the update -----
+
+let updating = false, armed = null, logLines = [];
+function showLog(line, bad) {
+  const el = $("update-log");
+  if (!el) return;
+  logLines.push(line);
+  logLines = logLines.slice(-8);
+  el.style.display = "";
+  el.className = bad ? "bad" : "";
+  el.textContent = logLines.join("\n");
+}
+function newestServer() {
+  let best = null;
+  for (const c of conns.values()) if (c.ready && c.ws && (!best || c.port > best.port)) best = c;
+  return best;
+}
+function onUpdateClick() {
+  const b = $("update-btn");
+  if (updating || !b) return;
+  if (!armed) {
+    const label = b.textContent;
+    b.textContent = "Click again to confirm";
+    armed = setTimeout(() => { armed = null; b.textContent = label; }, 4000);
+    return;
+  }
+  clearTimeout(armed);
+  armed = null;
+  const c = newestServer();
+  if (!c) { showLog("No MCP server is connected: start your AI client, or run node scripts/update.ts in the ae-motion folder.", true); checkUpdate(); return; }
+  updating = true;
+  b.disabled = true;
+  logLines = [];
+  try { c.ws.send(JSON.stringify({ t: "update" })); } catch (e) { updating = false; b.disabled = false; showLog("Could not ask the server: " + e, true); }
 }
 
 try {
@@ -183,6 +235,7 @@ try {
   // already set up (a reload in the UXP Developer Tool)
 }
 text("version", "v" + host.version);
+if ($("update-btn")) $("update-btn").addEventListener("click", onUpdateClick);
 showStatus();
 scan();
 setInterval(scan, 1000);

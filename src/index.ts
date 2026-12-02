@@ -9,7 +9,7 @@
 import { StdioServerTransport } from "@modelcontextprotocol/server/stdio";
 import { WsBridge } from "./bridge.js";
 import { createServer } from "./server.js";
-import { checkForUpdates } from "./update.js";
+import { checkForUpdates, runUpdate } from "./update.js";
 import { usage } from "./usage.js";
 
 const bridge = new WsBridge();
@@ -19,6 +19,10 @@ try {
   // every bridged call then answers BRIDGE_DOWN; the server itself (guide, check_for_updates) still works
   process.stderr.write(`ae-motion: ${(e as Error).message}\n`);
 }
+// the plugin's Update button: this server runs scripts/update.ts and streams its output back to the panel
+bridge.onUpdate = (send) => {
+  void runUpdate((text) => send({ t: "update-log", text })).then((code) => send({ t: "update-done", code }));
+};
 const { server, renders } = createServer(bridge);
 
 // Stop running aerender jobs when the client disconnects or the server is terminated.
