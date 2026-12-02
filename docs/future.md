@@ -64,12 +64,16 @@ Work on the move happens on the `uxp-migration` branch and is not released until
 - Adobe's plugin installer (Unified Plugin Installer Agent) accepts the unsigned `build/ae-motion-mcp.ccx` and lists "AE Motion MCP" as enabled for After Effects 27.0.
 - But After Effects 27.0 does not load it: third-party UXP plugins are a beta feature there, "UXP Plugins and 3rd Party Developer Tools" (`$$$/AE/BetaFeature/UXPPlugins`, "Enables third-party developers to build UXP plugins with the aid of the UXP Developer Tool and Ae Scripting DOM"). It is on in After Effects (Beta) and off in the release, which then has no Window > UXP Plugins menu. So the UXP version can't replace CEP for users until a regular release turns it on; `install-plugin.ts` no longer removes the CEP panel.
 
+### Release plan
+
+The UXP version ships as 3.0.0 with the stable After Effects 27.1 release (the plugin's minimum is 27.1.0). Until then `uxp-migration` is held: no merge, no tag. Daily use stays on `main` (CEP) in After Effects 2027; UXP work is tested in After Effects (Beta).
+
+Done on the branch since: `host/` is modern JavaScript (ES2022, TypeScript 7 only; no `File` / `Folder` / `$`, no ES3 lint), and the docs describe the host rules (synchronous, documented UXP API only).
+
 ### Next steps
 
-1. Wait for a regular After Effects release with "UXP Plugins and 3rd Party Developer Tools" on, then check there: the panel under Window > UXP Plugins connects, everything works with "Allow Scripts to Write Files and Access Network" off, and the live tests pass. Until then, `main` (CEP) is what users run.
-2. The Windows installer (not run yet).
-3. Move `host/` to modern JavaScript (drop the ES3 rules, the ES5 build with TypeScript 5.9 and the ES3 lint).
-4. Re-check the mesh material in each new After Effects (Beta).
-5. Release as 3.0.0 (a major version: After Effects 27.0+ only).
+1. When After Effects 27.1 is out: install with `bash scripts/install.sh` (Adobe's installer accepts the `.ccx`), check the panel under Window > UXP Plugins connects, that everything works with "Allow Scripts to Write Files and Access Network" off, and run the live tests there. Then release 3.0.0 (bump `package.json` and `uxp/plugin/manifest.json`).
+2. The Windows installer: CI runs the tests on Windows (`gh workflow run CI --ref uxp-migration`), but the installer itself has not been run on Windows.
+3. Re-check the mesh material in each new After Effects (Beta).
 
 CEP keeps working on `main` meanwhile; leave a margin before December 2028, when users would otherwise have to turn CEP back on themselves.

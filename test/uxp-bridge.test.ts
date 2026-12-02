@@ -56,7 +56,8 @@ const port = await b.start(47900, 20);
 const file = path.join(serversDir(), `${process.pid}.json`);
 const info = JSON.parse(fs.readFileSync(file, "utf8"));
 check("start writes servers/<pid>.json with the port and token", info.port === port && info.token === b.token, info);
-check("the servers file is owner-only", (fs.statSync(file).mode & 0o077) === 0, (fs.statSync(file).mode & 0o777).toString(8));
+// Windows has no Unix file modes: the file is in the user's profile folder, which only that user can read
+if (process.platform !== "win32") check("the servers file is owner-only", (fs.statSync(file).mode & 0o077) === 0, (fs.statSync(file).mode & 0o777).toString(8));
 check("a stale servers file of a dead process is removed", !fs.existsSync(stale));
 
 // no plugin: BRIDGE_DOWN after the connect wait
