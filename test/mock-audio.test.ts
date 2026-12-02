@@ -6,10 +6,10 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import vm from "node:vm";
+import { loadHost } from "./load-host.ts";
 import assert from "node:assert/strict";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const SRC = fs.readFileSync(path.join(ROOT, "panel", "host", "host.jsx"), "utf8");
 const FPS = 30;
 
 /** Per-frame loudness (mean |sample|, like the amplitude sliders) of kicks at the given times over a noise bed. */
@@ -109,7 +109,8 @@ function makeWorld(amplitude, { menu = true } = {}) {
     project: {
       itemByID: (id) => (id === 1 ? comp : null), layerByID: (id) => layers.get(id) || null,
       get numItems() { return items.length; }, item: (i) => items[i - 1],
-      importFile(io) { log.imports++; const it = Object.assign(new FootageItem(), { name: io.file.fsName.split("/").pop(), file: io.file, hasAudio: true, duration: /long/.test(io.file.fsName) ? 4 : 1, remove() {} }); items.push(it); return it; },
+      // UXP: ImportOptions takes a path string, and FootageItem.file is one
+      importFile(io) { log.imports++; const it = Object.assign(new FootageItem(), { name: io.file.split("/").pop(), file: io.file, hasAudio: true, duration: /long/.test(io.file) ? 4 : 1, remove() {} }); items.push(it); return it; },
     },
     beginUndoGroup() {}, endUndoGroup() {},
     findMenuCommandId: (n) => (menu && n === "Convert Audio to Keyframes" ? 5015 : 0),
@@ -131,7 +132,7 @@ function makeWorld(amplitude, { menu = true } = {}) {
   const ctx = { app, MarkerValue, CompItem, AVLayer, TextLayer, ShapeLayer, CameraLayer, LightLayer, FolderItem: Stub, FootageItem, SolidSource: Stub, File, ImportOptions,
     ImportAsType: { FOOTAGE: 1 }, PropertyValueType: { OneD: 1, TwoD: 2, ThreeD: 3, COLOR: 4, TwoD_SPATIAL: 5, ThreeD_SPATIAL: 6, SHAPE: 7, TEXT_DOCUMENT: 8, NO_VALUE: 9, MARKER: 10, CUSTOM_VALUE: 11 }, PropertyType: { PROPERTY: 1, INDEXED_GROUP: 2, NAMED_GROUP: 3 }, KeyframeInterpolationType: { LINEAR: 1, BEZIER: 2, HOLD: 3 } };
   vm.createContext(ctx);
-  vm.runInContext(SRC, ctx);
+  loadHost(ctx);
   const call = (cmd, args = {}) => JSON.parse(ctx.AEM.dispatch(JSON.stringify({ cmd, args })));
   return { call, comp, audioLayer, plain, log, group, keyed, TextLayer, ShapeLayer, AVLayer };
 }

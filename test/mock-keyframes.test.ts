@@ -1,5 +1,5 @@
 // @ts-nocheck -- the fake After Effects DOM here is deliberately loose (untyped fakes patched per test); these tests are checked by running them.
-// Logic tests for the keyframe editor in panel/host/host.jsx (edit_keyframes, copy_animation, stagger, separate
+// Logic tests for the keyframe editor in the UXP host (uxp/plugin/host.js) (edit_keyframes, copy_animation, stagger, separate
 // dimensions, auto-orient) against a fake After Effects DOM. The fake property models two After Effects behaviors
 // found in live testing: setting a temporal ease switches a key to bezier, and roving keys re-time themselves
 // whenever other keys change. See "Tests" in docs/development.md.
@@ -7,10 +7,10 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import vm from "node:vm";
+import { loadHost } from "./load-host.ts";
 import assert from "node:assert/strict";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const SRC = fs.readFileSync(path.join(ROOT, "panel", "host", "host.jsx"), "utf8");
 const PVT = { OneD: 1, TwoD: 2, ThreeD: 3, COLOR: 4, TwoD_SPATIAL: 5, ThreeD_SPATIAL: 6, SHAPE: 7, TEXT_DOCUMENT: 8, NO_VALUE: 9, MARKER: 10, LAYER_INDEX: 11, MASK_INDEX: 12, CUSTOM_VALUE: 13 };
 const KIT = { LINEAR: 6612, BEZIER: 6613, HOLD: 6614 };
 const near = (a, b, m = "") => assert.ok(Math.abs(a - b) < 1e-6, `${m} expected ${b}, got ${a}`);
@@ -96,11 +96,11 @@ function makeWorld() {
   const app = { project: { itemByID: () => null, layerByID: (id) => layers.get(id) || null }, beginUndoGroup() {}, endUndoGroup() {} };
   const ctx = {
     app, PropertyValueType: PVT, PropertyType: { PROPERTY: 1, INDEXED_GROUP: 2, NAMED_GROUP: 3 }, KeyframeInterpolationType: KIT,
-    KeyframeEase: class { constructor(s, i) { this.speed = s; this.influence = i; } }, AutoOrientType, BlendingMode: {},
+    KeyframeEase: class { constructor(s, i) { this.speed = s; this.influence = i * 100; } } /* UXP: 0-1 in, 0-100 read back */, AutoOrientType, BlendingMode: {},
     CompItem: Stub, TextLayer: Stub, ShapeLayer: Stub, CameraLayer: Stub, LightLayer: Stub, SolidSource: Stub, FolderItem: Stub, FootageItem: Stub,
   };
   vm.createContext(ctx);
-  vm.runInContext(SRC, ctx);
+  loadHost(ctx);
   const call = (cmd, args = {}) => JSON.parse(ctx.AEM.dispatch(JSON.stringify({ cmd, args })));
   const pos = (l) => l.property("ADBE Transform Group").property("ADBE Position");
   return { call, layer, pos, AutoOrientType };

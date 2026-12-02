@@ -1,15 +1,15 @@
 // @ts-nocheck -- the fake After Effects DOM here is deliberately loose (untyped fakes patched per test); these tests are checked by running them.
-// Logic tests for the 3D camera, light and 3D layer commands in panel/host/host.jsx against a minimal fake After Effects DOM.
+// Logic tests for the 3D camera, light and 3D layer commands in the UXP host (uxp/plugin/host.js) against a minimal fake After Effects DOM.
 // They check the camera maths and the bookkeeping (keys, expressions, rigs). They cannot prove After Effects accepts the calls;
 // see "Test status" in the README.
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import vm from "node:vm";
+import { loadHost } from "./load-host.ts";
 import assert from "node:assert/strict";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const SRC = fs.readFileSync(path.join(ROOT, "panel", "host", "host.jsx"), "utf8");
 const near = (a, b, m = "", tol = 1e-3) => assert.ok(Math.abs(a - b) < tol, `${m} expected ${b}, got ${a}`);
 const nearV = (a, b, m = "", tol = 1e-3) => { for (let i = 0; i < 3; i++) near(a[i], b[i], `${m}[${i}]`, tol); };
 const norm = (v) => { const l = Math.hypot(...v); return v.map((x) => x / l); };
@@ -170,7 +170,7 @@ function makeWorld({ noMesh = false } = {}) {
     get drawn() { return this.comp.renderer === "ADBE Calder"; }
   }
   class Stub {}
-  class KeyframeEase { constructor(speed, influence) { this.speed = speed; this.influence = influence; } }
+  class KeyframeEase { constructor(speed, influence) { this.speed = speed; this.influence = influence * 100; } } // UXP: 0-1 in, 0-100 read back
   const AutoOrientType = { CAMERA_OR_POINT_OF_INTEREST: 4212, NO_AUTO_ORIENT: 4213 };
   const LightType = { POINT: 1, SPOT: 2, PARALLEL: 3, AMBIENT: 4 };
   const app = {
@@ -187,7 +187,7 @@ function makeWorld({ noMesh = false } = {}) {
     ...(noMesh ? {} : { ParametricMeshLayer, ParametricMeshType: { CUBE: 14612, SPHERE: 14613, PLANE: 14614, TORUS: 14615, CYLINDER: 14617, CONE: 14616 } }),
   };
   vm.createContext(ctx);
-  vm.runInContext(SRC, ctx);
+  loadHost(ctx);
   const call = (cmd, args = {}) => JSON.parse(ctx.AEM.dispatch(JSON.stringify({ cmd, args })));
   const comp = () => { const c = new CompItem("Comp"); world.items.push(c); return c; };
   const camera = (c, pos = [0, 0, -1000], poi = [0, 0, 0], name = "Cam") => {

@@ -21,7 +21,7 @@ declare var UXP_HOST: boolean | undefined;
 // Missing from the After Effects 22.0 declarations (types-for-adobe), present in After Effects (not in UXP).
 interface Application { /** The After Effects install folder. */ path: Folder | undefined }
 
-/** JSON comes from the json.jsx polyfill (ExtendScript has none). */
+/** JSON: native in UXP (the ES3 library types used for host/ have none). */
 declare var JSON: { parse(text: string): any; stringify(value: any, replacer?: any, space?: string | number): string };
 
 // What property() returns depends on the match name or index (a property, a group, a mask...), which the declarations

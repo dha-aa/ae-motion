@@ -1,15 +1,15 @@
 // @ts-nocheck -- the fake After Effects DOM here is deliberately loose (untyped fakes patched per test); these tests are checked by running them.
-// Logic tests for the design commands in panel/host/host.jsx (bounds, align_layers, set_anchor, layer switches,
+// Logic tests for the design commands in the UXP host (uxp/plugin/host.js) (bounds, align_layers, set_anchor, layer switches,
 // solids, precompose "leave attributes", add_layer_style and add_shape validation) against a fake After Effects DOM.
 // The geometry is checked against hand-computed transforms; see "Tests" in docs/development.md.
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import vm from "node:vm";
+import { loadHost } from "./load-host.ts";
 import assert from "node:assert/strict";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const SRC = fs.readFileSync(path.join(ROOT, "panel", "host", "host.jsx"), "utf8");
 const near = (a, b, m = "", tol = 1e-6) => assert.ok(Math.abs(a - b) < tol, `${m} expected ${b}, got ${a}`);
 // Values must be arrays of the script's own realm: the host checks `v instanceof Array`, which fails across vm contexts.
 let inner = (v) => v;
@@ -125,7 +125,7 @@ function makeWorld() {
   vm.createContext(ctx);
   const toInner = vm.runInContext("(function (v) { return Array.prototype.slice.call(v); })", ctx);
   inner = (v) => (Array.isArray(v) ? toInner(v) : v);
-  vm.runInContext(SRC, ctx);
+  loadHost(ctx);
   const call = (cmd, args = {}) => JSON.parse(ctx.AEM.dispatch(JSON.stringify({ cmd, args })));
   const tp = (l, m) => l.property("ADBE Transform Group").property(m);
   return { call, make, tp, comp, footage, layers, TextLayer, ShapeLayer, CameraLayer, CompItem };

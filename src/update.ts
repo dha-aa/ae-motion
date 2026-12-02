@@ -5,6 +5,7 @@
  * next to the bridge file, where the After Effects panel also reads it), in the background, with a short timeout,
  * and never throws: a failed check just means "unknown". Turn it off with AE_MCP_UPDATE_CHECK=0.
  */
+import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { bridgeFile, REPO_ROOT, SERVER_VERSION, updateCheckEnabled, updateTagsUrl } from "./config.js";
@@ -109,4 +110,42 @@ export function knownUpdate(): UpdateInfo | null {
   if (!updateCheckEnabled()) return null;
   const c = readCache();
   return c ? toInfo(c.latest, c.checked_at) : null;
+}
+
+/**
+ * Runs the update for the After Effects plugin's Update button (a UXP plugin can't start processes, so it asks the
+ * server): `node scripts/update.ts` (the newest release tag, then the installer) in the repo the installer wrote to
+ * install.json next to the bridge file, with the PATH saved there (MCP clients start the server with a minimal one).
+ * Each output line goes to onLine; resolves with the exit code.
+ */
+let updating = false;
+export function runUpdate(onLine: (text: string) => void): Promise<number> {
+  if (updating) { onLine("An update is already running."); return Promise.resolve(1); }
+  let inst: { repo?: string; path?: string } = {};
+  try { inst = JSON.parse(fs.readFileSync(path.join(path.dirname(bridgeFile()), "install.json"), "utf8").replace(/^﻿/, "")); } catch { /* not installed by an installer: this checkout */ }
+  const repo = inst.repo && fs.existsSync(inst.repo) ? inst.repo : REPO_ROOT;
+  if (!fs.existsSync(path.join(repo, "scripts", "update.ts"))) {
+    onLine(`No scripts/update.ts in ${repo}: update by hand (docs/setup.md, Updating).`);
+    return Promise.resolve(1);
+  }
+  updating = true;
+  onLine("Updating to the newest release, then installing... (about a minute)");
+  return new Promise((resolve) => {
+    const env = { ...process.env, ...(inst.path ? { PATH: `${inst.path}${path.delimiter}${process.env.PATH ?? ""}` } : {}) };
+    const child = spawn(process.execPath, [path.join("scripts", "update.ts")], { cwd: repo, env });
+    let rest = "";
+    const out = (d: Buffer) => {
+      const lines = (rest + d.toString("utf8")).split(/\r?\n/);
+      rest = lines.pop() ?? "";
+      for (const l of lines) if (l.trim()) onLine(l);
+    };
+    child.stdout.on("data", out);
+    child.stderr.on("data", out);
+    child.on("error", (e) => onLine(`Could not start the update: ${e.message}`));
+    child.on("close", (code) => {
+      if (rest.trim()) onLine(rest);
+      updating = false;
+      resolve(code ?? 1);
+    });
+  });
 }

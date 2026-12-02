@@ -45,7 +45,7 @@ const mdIn = (dir: string): string[] => fs.readdirSync(path.join(ROOT, dir)).fil
 const mdFiles = [...mdIn("."), ...mdIn("docs"), ...mdIn("host")];
 const codeFiles = (dir: string): string[] => fs.readdirSync(path.join(ROOT, dir), { recursive: true, encoding: "utf8" })
   .filter((f) => /\.(ts|js)$/.test(f)).map((f) => path.join(dir, f));
-const sources = [...codeFiles("src"), ...codeFiles("scripts"), "panel/main.js"];
+const sources = [...codeFiles("src"), ...codeFiles("scripts"), "uxp/plugin/main.js", "uxp/host-prelude.js"];
 
 t("the checker finds a missing file and a missing section, with LF or CRLF line ends", () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "ae-motion-docs-"));

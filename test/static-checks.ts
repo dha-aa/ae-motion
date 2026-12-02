@@ -1,5 +1,5 @@
 // Static checks (run after `npm run build`):
-//  1. panel/host/host.jsx is up to date with host/ and parses.
+//  1. uxp/plugin/host.js is up to date with host/ and parses; one version in package.json, the plugin manifest and host.js.
 //  2. host/ sources use only ES3 syntax (ExtendScript has no ES5+ syntax or array/string helpers).
 //  3. The server's tools/list matches the host commands: every bridged tool has a C.<name> and vice versa, and
 //     host/args.d.ts (the commands' argument types) is generated from its current schemas.
@@ -9,7 +9,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawn, execFileSync } from "node:child_process";
 import type { Tool } from "@modelcontextprotocol/server";
-import { buildHost, emittedPath, HOST_OUT, HOST_SOURCES } from "../scripts/build-host.ts";
+import { buildUxpHost, emittedPath, HOST_SOURCES, UXP_HOST_OUT } from "../scripts/build-host.ts";
 import { ARGS_OUT, argsFile, SERVER_ONLY } from "../scripts/host-args.ts";
 import { Ajv2020 } from "ajv/dist/2020.js";
 
@@ -25,12 +25,12 @@ let bad = 0;
 const report = (ok: boolean, msg: string): void => { console.log((ok ? "PASS  " : "FAIL  ") + msg); if (!ok) bad++; };
 
 // 1. built file is current and parses
-const host = fs.readFileSync(HOST_OUT, "utf8");
-report(host === buildHost(), "panel/host/host.jsx is up to date with host/ (run `npm run build`)");
+const host = fs.readFileSync(UXP_HOST_OUT, "utf8");
+report(host === buildUxpHost(), "uxp/plugin/host.js is up to date with host/ (run `npm run build`)");
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), "ae-motion-static-"));
 const checkFile = path.join(TMP, "host_check.js");
 fs.writeFileSync(checkFile, host);
-try { execFileSync(process.execPath, ["--check", checkFile]); report(true, "host.jsx parses"); } catch (e) { report(false, "host.jsx syntax: " + (e instanceof Error ? e.message : String(e))); }
+try { execFileSync(process.execPath, ["--check", checkFile]); report(true, "host.js parses"); } catch (e) { report(false, "host.js syntax: " + (e instanceof Error ? e.message : String(e))); }
 fs.rmSync(TMP, { recursive: true, force: true });
 
 // 1a. every object schema in src/ rejects unknown keys (a typo like `colour` must fail, not be dropped silently)
@@ -43,20 +43,20 @@ for (const f of fs.readdirSync(path.join(ROOT, "src"), { recursive: true }) as s
 }
 report(!plainObjects.length, "schemas use z.strictObject, never z.object" + (plainObjects.length ? ": " + plainObjects.join(", ") : ""));
 
-// 1b. one version everywhere: package.json, the panel manifest and the host stamp
+// 1b. one version everywhere: package.json, the plugin manifest and the host stamp
 const pkgVersion: string = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8")).version;
-const manifest = fs.readFileSync(path.join(ROOT, "panel", "CSXS", "manifest.xml"), "utf8");
-const manifestVersions = [...manifest.matchAll(/(?:ExtensionBundleVersion|Extension Id="[^"]+" Version)="([^"]+)"/g)].map((m) => m[1]);
-report(manifestVersions.length === 2 && manifestVersions.every((v) => v === pkgVersion), `panel manifest versions match package.json ${pkgVersion} (found ${manifestVersions.join(", ")})`);
-report(host.includes(`version: ${JSON.stringify(pkgVersion)}`), `host.jsx is stamped with version ${pkgVersion}`);
+const pluginVersion: string = JSON.parse(fs.readFileSync(path.join(ROOT, "uxp", "plugin", "manifest.json"), "utf8")).version;
+report(pluginVersion === pkgVersion, `uxp/plugin/manifest.json version ${pluginVersion} matches package.json ${pkgVersion}`);
+report(host.includes(`version: ${JSON.stringify(pkgVersion)}`), `host.js is stamped with version ${pkgVersion}`);
 
-// 2. ES3 lint, per emitted file (host/*.jsx as written, host/*.ts as compiled by tsc into build/host/)
+// 2. ES3 lint, per emitted file (host/*.ts as compiled by tsc into build/host/): the host source still keeps the
+// ExtendScript rules (moving it to modern JavaScript is a later step on uxp-migration)
 const banned: [RegExp, string][] = [
   [/=>/, "arrow function"], [/\blet\s/, "let"], [/\bconst\s/, "const"], [/`/, "template literal"],
   [/\.(forEach|map|filter|reduce|some|every)\(/, "ES5 array method"],
   [/Object\.keys|Array\.isArray|\.trim\(\)|\.includes\(|\.startsWith\(|\.endsWith\(|\.padStart\(|\.repeat\(/, "ES5+/ES6 helper"],
   [/\.\.\./, "spread"], [/[\u2028\u2029]/, "raw line/paragraph separator (use \\u2028 / \\u2029)"],
-  // ES3 reserves Java's words: a variable named one of them stops After Effects loading host.jsx at all
+  // ES3 reserves Java's words: a variable named one of them stopped After Effects loading the ExtendScript host
   [/(?:\bvar\s+|,\s*|\(\s*)(?:abstract|boolean|byte|char|double|final|float|goto|int|long|native|short|synchronized|throws|transient|volatile)\s*(?:=|,|;|\))/, "ES3 reserved word as a name"],
 ];
 let lintHits = 0;

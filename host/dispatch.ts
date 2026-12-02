@@ -1,4 +1,4 @@
-// Entry point called by the panel: AEM.dispatch(json) where json is '{"cmd": name, "args": {}}'; returns a JSON string.
+// Entry point called by the UXP plugin: dispatch(json) where json is '{"cmd": name, "args": {}}'; returns a JSON string.
 
 // Commands that change nothing undoable, so they skip the undo group.
 var READONLY: { [command: string]: number } = {
@@ -25,10 +25,9 @@ function dispatch(s: string): string {
   return JSON.stringify(out);
 }
 
-// Where an unexpected error came from: ExtendScript gives a line of host.jsx, UXP a stack (its first frame).
+// Where an unexpected error came from: the first frame of its stack (in uxp/plugin/host.js).
 function where(e: any): string {
   var frames;
-  if (e && e.line) return "ExtendScript line " + e.line + " of panel/host/host.jsx";
   if (e && typeof e.stack === "string") { frames = e.stack.split("\n"); return frames.length > 1 ? "At " + frames[1].replace(/^\s+/, "") : ""; }
   return "";
 }

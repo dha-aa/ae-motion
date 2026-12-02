@@ -6,10 +6,10 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import vm from "node:vm";
+import { loadHost } from "./load-host.ts";
 import assert from "node:assert/strict";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const SRC = fs.readFileSync(path.join(ROOT, "panel", "host", "host.jsx"), "utf8");
 const FPS = 30;
 const LIN = 6612, BEZ = 6613, HOLD = 6614;
 const PT = { PROPERTY: 1, INDEXED_GROUP: 2, NAMED_GROUP: 3 };
@@ -93,7 +93,7 @@ class Group {
 function makeWorld() {
   let nextId = 10;
   class CompItem {} class AVLayer {} class ParametricMeshLayer extends AVLayer {} class TextLayer {} class ShapeLayer {} class CameraLayer {} class LightLayer {} class Stub {}
-  class Shape {} class KeyframeEase { constructor(speed, influence) { this.speed = speed; this.influence = influence; } }
+  class Shape {} class KeyframeEase { constructor(speed, influence) { this.speed = speed; this.influence = influence * 100; } } // UXP: 0-1 in, 0-100 read back
   class MarkerValue { constructor(c) { this.comment = c; } }
   const layers = new Map();
   // After Effects 27.0 (host/CLAUDE.md): any TextDocument read inside a long, busy command like review_motion
@@ -147,7 +147,7 @@ function makeWorld() {
     KeyframeInterpolationType: { LINEAR: LIN, BEZIER: BEZ, HOLD }, PropertyType: PT,
     PropertyValueType: { OneD: 1, TwoD: 2, ThreeD: 3, COLOR: 4, TwoD_SPATIAL: 5, ThreeD_SPATIAL: 6, SHAPE: 7, TEXT_DOCUMENT: 8, NO_VALUE: 9, MARKER: 10, CUSTOM_VALUE: 11 } };
   vm.createContext(ctx);
-  vm.runInContext(SRC, ctx);
+  loadHost(ctx);
   const call = (cmd, args = {}) => { docLog.reads = 0; return JSON.parse(ctx.AEM.dispatch(JSON.stringify({ cmd, args }))); };
   return { call, comp, solid, text, mesh, precomp, FootageItem, MarkerValue, docLog };
 }

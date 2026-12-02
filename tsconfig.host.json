@@ -1,9 +1,9 @@
 {
-  // Type-checks host/**/*.ts (ExtendScript for After Effects) with TypeScript 7. Types: After Effects 22.0 (the manifest
-  // minimum) and the ES3 standard library from types-for-adobe, so ES5+ runtime APIs (map, forEach, JSON...) are
-  // compile errors. Modern syntax (const, arrows, template strings) is fine: tsconfig.host-emit.json lowers it to ES5
-  // (TypeScript 5.9, which can still emit ES5); test/static-checks.ts lints the output. scripts/build-host.ts joins it
-  // with the remaining host/**/*.jsx into panel/host/host.jsx.
+  // Type-checks host/**/*.ts (the After Effects host commands) with TypeScript 7. Types: After Effects 22.0 and the ES3
+  // standard library from types-for-adobe (the code still keeps the ExtendScript rules it was written to), so ES5+
+  // runtime APIs (map, forEach...) are compile errors. Modern syntax (const, arrows, template strings) is fine:
+  // tsconfig.host-emit.json lowers it to ES5 (TypeScript 5.9); test/static-checks.ts lints the output.
+  // scripts/build-host.ts wraps it with uxp/host-prelude.js into uxp/plugin/host.js for the UXP plugin.
   "compilerOptions": {
     "target": "ES2015",
     "module": "preserve",

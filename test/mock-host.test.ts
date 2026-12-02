@@ -1,16 +1,15 @@
 // @ts-nocheck -- the fake After Effects DOM here is deliberately loose (untyped fakes patched per test); these tests are checked by running them.
-// Logic tests for panel/host/host.jsx (timeline, reorder, markers, comp and item tools) against a minimal fake After Effects DOM.
+// Logic tests for the UXP host (uxp/plugin/host.js) (timeline, reorder, markers, comp and item tools) against a minimal fake After Effects DOM.
 // They cannot check real After Effects behavior; see "Test status" in the README.
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import vm from "node:vm";
+import { loadHost } from "./load-host.ts";
 import assert from "node:assert/strict";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, "..");
-const HOST = path.join(ROOT, "panel", "host", "host.jsx");
-const SRC = fs.readFileSync(HOST, "utf8");
 const FD = 1 / 30;
 const near = (a, b, m = "") => assert.ok(Math.abs(a - b) < 1e-4, `${m} expected ${b}, got ${a}`);
 
@@ -45,8 +44,8 @@ function makeWorld({ startShiftsInOut = true, inKeepsDuration = true } = {}) {
     constructor(file, { still = false, alpha = false, frames = 10 } = {}) { super(); if (file) this.name = file.split("/").pop(); this.file = file; this._frames = frames; this.mainSource = new MainSource(still, alpha); this.width = 100; this.height = 100; }
     get frameRate() { return this.mainSource.conformFrameRate; }
     get duration() { return this.mainSource.isStill ? 0 : (this._frames / this.mainSource.conformFrameRate) * this.mainSource.loop; }
-    replace(f) { this.file = f.path; this.name = f.path.split("/").pop(); this.replacedWith = "file"; }
-    replaceWithSequence(f, forceAlpha) { this.file = f.path; this.name = f.path.split("/").pop(); this.replacedWith = "sequence"; }
+    replace(f) { this.file = f; this.name = f.split("/").pop(); this.replacedWith = "file"; } // UXP: paths are strings
+    replaceWithSequence(f, forceAlpha) { this.file = f; this.name = f.split("/").pop(); this.replacedWith = "sequence"; }
   }
   class CompItem extends Item {
     constructor(name) {
@@ -94,7 +93,7 @@ function makeWorld({ startShiftsInOut = true, inKeepsDuration = true } = {}) {
       file: null, dirty: false, closed: null, rootFolder: root,
       items: { addFolder(name) { const f = new FolderItem(); f.name = name; world.items.push(f); return f; } },
       importFile(io) {
-        const p = io.file.path, layered = /\.(psd|ai)$/.test(p);
+        const p = io.file, layered = /\.(psd|ai)$/.test(p);
         let it;
         if (io.importAs === ImportAsType.COMP || io.importAs === ImportAsType.COMP_CROPPED_LAYERS) {
           // as After Effects: a comp, plus a "<name> Layers" folder holding one footage item per layer
@@ -107,20 +106,20 @@ function makeWorld({ startShiftsInOut = true, inKeepsDuration = true } = {}) {
         world.items.push(it); return it;
       },
       close(opt) { this.closed = opt; },
-      saves: [], save(f) { if (f) this.file = { fsName: f.path }; this.saves.push(world.items.length); },
+      saves: [], save(f) { if (f) this.file = f; this.saves.push(world.items.length); }, // UXP: project.file is a path string
       // as After Effects: removes footage no comp uses and returns how many items went (folders stay)
       removeUnusedFootage() { const unused = world.items.filter((i) => i instanceof FootageItem && i.usedIn.length === 0); world.items = world.items.filter((i) => !unused.includes(i)); return unused.length; },
     },
     beginUndoGroup() {}, endUndoGroup() {},
     // 120 blurs and one glow
     effects: [...Array.from({ length: 120 }, (_, i) => ({ displayName: "Blur " + (i + 1), matchName: "MOCK Blur " + (i + 1), category: "Blur & Sharpen" })), { displayName: "Glow", matchName: "ADBE Glo2", category: "Stylize" }],
-    opened: [], open(f) { this.opened.push(f.path); return {}; },
+    opened: [], open(f) { this.opened.push(f); return {}; },
     newProjects: 0, newProject() { this.newProjects++; return {}; },
   };
   const ImportAsType = { COMP_CROPPED_LAYERS: 3812, FOOTAGE: 3813, COMP: 3814, PROJECT: 3815 };
   class ImportOptions {
     constructor(f) { this.file = f; this.sequence = false; this.importAs = ImportAsType.FOOTAGE; }
-    canImportAs(t) { return t === ImportAsType.FOOTAGE || /\.(psd|ai)$/.test(this.file.path); }
+    canImportAs(t) { return t === ImportAsType.FOOTAGE || /\.(psd|ai)$/.test(this.file); }
   }
   class MarkerValue { constructor(c) { this.comment = c; this.duration = 0; this.chapter = ""; this.url = ""; this.label = 0; } }
   const ctx = { app, CompItem, FolderItem, FootageItem, TextLayer: Stub, ShapeLayer: Stub, CameraLayer: Stub, LightLayer: Stub, SolidSource: Stub, MarkerValue, console, ImportOptions, ImportAsType, AlphaMode: { STRAIGHT: 5412, IGNORE: 5413, PREMULTIPLIED: 5414 },
@@ -128,7 +127,7 @@ function makeWorld({ startShiftsInOut = true, inKeepsDuration = true } = {}) {
     BlendingMode: { NORMAL: 5212, ADD: 5220, SCREEN: 5232 }, CloseOptions: { DO_NOT_SAVE_CHANGES: 1, SAVE_CHANGES: 2 },
     File: class { constructor(p) { this.path = p; this.exists = !/missing/.test(p); this.parent = { exists: true }; } } };
   vm.createContext(ctx);
-  vm.runInContext(SRC, ctx);
+  loadHost(ctx);
   const call = (cmd, args = {}) => JSON.parse(ctx.AEM.dispatch(JSON.stringify({ cmd, args })));
   const comp = (name = "Comp") => { const c = new CompItem(name); world.items.push(c); return c; };
   const layer = (c, name, i, o) => c.addLayer(name, i, o);
