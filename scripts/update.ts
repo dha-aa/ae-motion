@@ -1,5 +1,6 @@
-// Updates an ae-motion checkout to the newest release tag (vX.Y.Z), then runs the installer. The panel's Update button
-// runs this in the repo named by install.json; by hand: `node scripts/update.ts` from the repo folder.
+// Updates an ae-motion checkout to the newest release tag (vX.Y.Z), then runs the installer. For the panel's Update
+// button an MCP server runs this (runUpdate in src/update.ts) in the repo named by install.json; by hand:
+// `node scripts/update.ts` from the repo folder.
 //
 // Releases are tags, and the update check (src/update.ts) compares against the newest tag, so this checks out that tag
 // instead of pulling main, which can hold merged but unreleased work. It leaves the checkout on a detached tag;

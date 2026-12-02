@@ -1,5 +1,5 @@
 // Registers the ae-motion server with Claude Desktop (claude_desktop_config.json) and Claude Code (user scope, every
-// project). The installers run this last, and the panel's Update button re-runs the installer, so it changes only what
+// project). The installers run this last, and the panel's Update button re-runs the installer (through an MCP server), so it changes only what
 // is missing or out of date and keeps what the user added (other servers, app settings, the server's `env`).
 // A failure here never fails the install: it prints what to do by hand instead.
 //

@@ -18,7 +18,7 @@ export const REPO_ROOT: string = path.resolve(path.dirname(fileURLToPath(import.
 /** "owner/name" of the GitHub repository, from package.json repository.url. */
 export const REPO_SLUG: string = /github\.com[/:]([^/]+\/[^/.]+)/.exec(pkg.repository?.url ?? "")?.[1] ?? "dha-aa/ae-motion";
 
-/** Path of the file the CEP panel writes its port and token to. Override: AE_MCP_BRIDGE_FILE (set it for the panel too). */
+/** Its folder holds servers/<pid>.json (WsBridge), usage/ and update.json; the plugin reads ~/.ae-motion-mcp. Override: AE_MCP_BRIDGE_FILE (tests). */
 export function bridgeFile(): string {
   return process.env.AE_MCP_BRIDGE_FILE || path.join(os.homedir(), ".ae-motion-mcp", "bridge.json");
 }

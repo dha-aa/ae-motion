@@ -11,7 +11,7 @@ Linux: stop and tell the user. Then check each requirement:
 
 | Requirement | Check | macOS | Windows |
 | --- | --- | --- | --- |
-| After Effects 2022 (22.0) or later | a folder named `Adobe After Effects <year>` | in `/Applications` | in `C:\Program Files\Adobe` |
+| After Effects 2027 (27.0) or later | a folder named `Adobe After Effects <year>` (2027 or later) | in `/Applications` | in `C:\Program Files\Adobe` |
 | Node.js 22.18 or later | `node --version` | see below | `winget install -e --id OpenJS.NodeJS.LTS` |
 | git | `git --version` | see below | `winget install -e --id Git.Git` |
 
@@ -53,8 +53,10 @@ node scripts/update.ts
 It checks out the newest release (a `vX.Y.Z` tag: `main` can hold unreleased work, and the panel's Update button
 installs releases only, so installing `main` would have the first Update move it back), then runs the installer for
 this OS. That takes about a minute (`npm install`, build) and does everything that can be scripted: it builds the
-server and checks it starts (`Server: starts and lists N tools`), installs the After Effects panel, allows unsigned
-panels, and registers the server with Claude Desktop and with Claude Code (user scope, every project). Read its
+server and checks it starts (`Server: starts and lists N tools`), installs the After Effects plugin with Adobe's
+plugin installer (`Installed the After Effects plugin vX.Y.Z`; if that fails it says so, and the user double-clicks
+`build/ae-motion-mcp.ccx` in the repo folder instead), and registers the server with Claude Desktop and with Claude
+Code (user scope, every project). Read its
 output. The lines starting `Claude Desktop:` and `Claude Code:` say what it registered or skipped and why. If it
 fails, show the user the error; do not edit files in the repo to work around it.
 
@@ -65,11 +67,9 @@ command `node`, argument the absolute path of `dist/index.js` in the repo folder
 
 These are in After Effects' own UI. Give the user this list:
 
-1. In After Effects, open **After Effects > Settings > Scripting & Expressions** (macOS) or **Edit > Preferences >
-   Scripting & Expressions** (Windows) and turn on **Allow Scripts to Write Files and Access Network**.
-2. Restart After Effects, then open **Window > Extensions > AE Motion MCP**. Keep the panel open (dock it, so it opens
-   with After Effects).
-3. Restart Claude Desktop if it was open (it reads its config at start). In Claude Code, type `/mcp`, pick
+1. Restart After Effects, then open **Window > UXP Plugins > AE Motion MCP**. Keep the panel open (dock it, so it
+   opens with After Effects).
+2. Restart Claude Desktop if it was open (it reads its config at start). In Claude Code, type `/mcp`, pick
    `ae-motion` and **Reconnect** (or start a new session).
 
 ## 5. Check it works
@@ -80,12 +80,9 @@ When the user says they are done, run from the repo folder:
 node scripts/check.ts --ae
 ```
 
-It prints one line per part: `Server:`, `After Effects setting:` (read from After Effects' prefs file, which After
-Effects writes when it quits, so a setting just changed shows after a restart) and `Panel:` (`get_project` through the
-panel: the After Effects version and the open project). Exit code 0 means everything is ready. Otherwise tell the user
-the step each failing line names and run it again once they are done. Do not trust `~/.ae-motion-mcp/bridge.json`
-alone: After Effects quitting
-without closing the panel (a crash) can leave it behind.
+It prints one line per part: `Server:` and `Panel:` (`get_project` through the plugin: the After Effects version and
+the open project). Exit code 0 means everything is ready. Otherwise tell the user the step the failing line names and
+run it again once they are done.
 
 Then suggest a first try, such as: "create a 1920x1080 comp, 5 seconds, with a title that slides in, and show me a
 frame".

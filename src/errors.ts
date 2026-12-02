@@ -10,7 +10,7 @@ export type ErrorCode =
   | "NOT_FOUND" // an id, file, property or job does not exist
   | "BAD_ARGS" // the arguments are invalid for the current project state
   | "AE_ERROR" // After Effects threw, or something unexpected failed
-  | "BRIDGE_DOWN" // the CEP panel is not reachable (closed, stale token, AE not running)
+  | "BRIDGE_DOWN" // the After Effects plugin is not connected (panel closed, AE not running) or disconnected
   | "TIMEOUT" // no reply in time; the command may still finish in After Effects
   | "FORBIDDEN" // outside the allowed folders, or run_jsx disabled
   | "UNSUPPORTED" // this After Effects version lacks the feature

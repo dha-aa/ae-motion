@@ -52,12 +52,19 @@ Work on the move happens on the `uxp-migration` branch and is not released until
 - **Better than CEP:** `preview_frame` waits for the PNG in After Effects (`DeferredCall.wait()`); a TIMEOUT says exactly whether the command started (the plugin reports it) and a queued one is dropped; render_start picks the running Beta's aerender; errors carry a stack.
 - **Worse, Adobe's gap:** the mesh material can't be reached (an empty proxy in 27.1's UXP API): meshes are made, but colour and material are not set, and `add_layer` says so.
 
+### Done since
+
+- CEP removed: `panel/`, `HttpBridge`, the JSON polyfill; the build writes only `uxp/plugin/host.js`. The mock tests run the UXP `host.js` (`test/load-host.ts`) and model UXP's behaviour; `test/uxp-bridge.test.ts` and `test/uxp-plugin.test.ts` test the bridge and the real plugin.
+- Installers: `scripts/install-plugin.ts` packages `build/ae-motion-mcp.ccx` and installs it with Adobe's Unified Plugin Installer Agent (`--install`; `--remove "AE Motion MCP"` uninstalls), and removes the 2.x CEP panel. No scripting setting or `PlayerDebugMode`.
+- Update button: the plugin asks a connected server, which runs `scripts/update.ts` (`runUpdate`).
+- The run-ae-motion skill driver, the docs and the CHANGELOG describe the UXP setup.
+
 ### Next steps
 
-1. Remove CEP: `panel/`, `HttpBridge`, `test/panel.test.ts`, the CEP parts of the installers and `scripts/check.ts` (and find out whether UXP still needs "Allow Scripts to Write Files and Access Network").
-2. Install for users: the release After Effects can't load development plugins (the UXP Developer Tool only connects to the Beta), so the installer must install the plugin itself (a `.ccx`, or the plugin folder plus `UXP/PluginsInfo/v1/aftereffects.json` as Creative Cloud does) and that has to be checked in the release After Effects.
-3. Update button: the plugin can't run processes; ask a connected server to run `scripts/update.ts`.
-4. Docs (README, INSTALL.md, docs/setup.md, docs/architecture.md, docs/tools.md), the run-ae-motion skill's `reload-host`, and the CHANGELOG.
-5. Re-check the mesh material in each new After Effects (Beta).
+1. Install for real in the release After Effects 27.0: does Adobe's installer accept the unsigned `.ccx`, does the panel show under Window > UXP Plugins and connect, and does everything work with "Allow Scripts to Write Files and Access Network" off? Then run the live tests there.
+2. The Windows installer (not run yet).
+3. Move `host/` to modern JavaScript (drop the ES3 rules, the ES5 build with TypeScript 5.9 and the ES3 lint).
+4. Re-check the mesh material in each new After Effects (Beta).
+5. Release as 3.0.0 (a major version: After Effects 27.0+ only).
 
 CEP keeps working on `main` meanwhile; leave a margin before December 2028, when users would otherwise have to turn CEP back on themselves.

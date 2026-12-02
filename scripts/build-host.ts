@@ -15,7 +15,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-/** The release version, stamped into the host script as AEM.version (the panel shows it and compares it with updates). */
+/** The release version, stamped into host.js as version (the panel shows it and compares it with updates). */
 export const VERSION: string = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8")).version;
 export const HOST_DIR = path.join(ROOT, "host");
 export const UXP_HOST_OUT = path.join(ROOT, "uxp", "plugin", "host.js");

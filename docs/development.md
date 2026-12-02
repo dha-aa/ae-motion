@@ -6,7 +6,7 @@ The rules every change must meet (and why) are in [CONTRIBUTING.md](../CONTRIBUT
 
 ```bash
 npm install
-npm run build        # clean, then build panel/host/host.jsx (from host/) and dist/ (from src/)
+npm run build        # clean, then build uxp/plugin/host.js (from host/) and dist/ (from src/)
 npm test             # build, then run every test in test/ (no After Effects needed)
 npm run typecheck    # TypeScript 7 over src/, scripts/ + test/ (tsconfig.tools.json) and host/ (tsconfig.host.json)
 npm start            # run the server on stdio (normally your MCP client launches it)
@@ -14,7 +14,7 @@ npm start            # run the server on stdio (normally your MCP client launche
 
 | Script | Does |
 |---|---|
-| `build:host` | `scripts/host-args.ts` (generate `host/args.d.ts` from the tool schemas), TypeScript 5.9 compiles `host/` to ES5 in `build/host/`, then `scripts/build-host.ts` joins it into `panel/host/host.jsx` |
+| `build:host` | `scripts/host-args.ts` (generate `host/args.d.ts` from the tool schemas), TypeScript 5.9 compiles `host/` to ES5 in `build/host/`, then `scripts/build-host.ts` wraps it with `uxp/host-prelude.js` into `uxp/plugin/host.js` |
 | `build:server` | TypeScript 7 compiles `src/` into `dist/` |
 | `clean` | remove `dist/` and `build/` |
 
@@ -23,9 +23,11 @@ What a change needs before you can see it in After Effects:
 | You changed | Then |
 |---|---|
 | `src/` | `npm run build`, restart the MCP server from your client |
-| `host/` or `panel/` | `npm run build`, re-run the installer (copies `panel/` into the CEP folder), close and reopen the panel |
+| `host/` or `uxp/` | `npm run build`; a plugin loaded with **Load & Watch** in the UXP Developer Tool reloads by itself (`node .claude/skills/run-ae-motion/driver.ts reload-host` builds and waits for it). An installed plugin: re-run the installer and restart After Effects |
 
-`panel/host/host.jsx` is generated and gitignored. Edit the files in `host/`, never the generated file.
+`uxp/plugin/host.js` is generated and gitignored. Edit the files in `host/` (and `uxp/host-prelude.js`), never the generated file.
+
+**Loading the plugin while developing.** Install the UXP Developer Tool (Creative Cloud app, All apps) and After Effects (Beta) 27.1 or later: the Developer Tool connects to the Beta only. In the Beta, turn on Settings > Scripting & Expressions > Enable UXP Developer Mode and restart it. In the Developer Tool, **Add Plugin** > `uxp/plugin/manifest.json`, then **Load & Watch**. Watch reloads the plugin when its files change, but a changed `manifest.json` (permissions, ports) needs **Unload**, then **Load**: until then the old permissions stay ("Permission denied to the url ... Manifest entry not found"). `uxp/probe/` is a development-only plugin and server (`node uxp/probe/server.ts`) for trying UXP API calls live.
 
 **While developing, install with `bash scripts/install.sh` (or `.\scripts\install.ps1`), never `node scripts/update.ts`
 or the panel's Update button.** Those install the newest release: they check out its tag and leave your branch (they
@@ -37,21 +39,21 @@ refuse only when you have uncommitted changes), so After Effects would run the r
 |---|---|---|
 | `src/` | TypeScript, compiled by `tsc` (TypeScript 7) to `dist/` | The published entry point (`bin`, MCP client configs) is `dist/index.js`; `tsc` also type-checks. |
 | `test/`, `scripts/`, `.claude/skills/run-ae-motion/driver.ts` | TypeScript, run directly by Node | Node 22.18+ strips types at load time, so there is no build step. Only erasable syntax is allowed (no `enum`, `namespace` or `constructor(public x)`), imports use the `.ts` extension, and type-only imports use `import type`; `tsconfig.tools.json` enforces this and type-checks them (`npm run typecheck`). The mock-DOM tests (`test/mock-*.test.ts`) are `// @ts-nocheck`: their After Effects fakes are deliberately loose. |
-| `host/**/*.ts` | TypeScript, type-checked by TypeScript 7 (`tsconfig.host.json`), compiled to ES5 by TypeScript 5.9 (`tsconfig.host-emit.json`) to `build/host/` | Runs inside After Effects' ExtendScript engine (ES3). Checked against the After Effects 22.0 API, the ES3 standard library (`types-for-adobe`) and the server's own tool schemas (`host/args.d.ts`), then joined into one `panel/host/host.jsx` by `scripts/build-host.ts`. See below. |
-| `host/json.jsx` | JavaScript | The vendored JSON polyfill (ExtendScript has no `JSON`), used as is. |
-| `panel/main.js` | JavaScript | Loaded directly by the CEP panel's own (older) Node, without a build step. |
+| `host/**/*.ts` | TypeScript, type-checked by TypeScript 7 (`tsconfig.host.json`), compiled to ES5 by TypeScript 5.9 (`tsconfig.host-emit.json`) to `build/host/` | Runs in the UXP plugin. Written to the ExtendScript rules it was made for (moving it to modern JavaScript is a later step), checked against the After Effects 22.0 API, the ES3 standard library (`types-for-adobe`) and the server's own tool schemas (`host/args.d.ts`), then wrapped with `uxp/host-prelude.js` into one `uxp/plugin/host.js` by `scripts/build-host.ts`. See below. |
+| `uxp/host-prelude.js`, `uxp/plugin/*.js` | JavaScript | Loaded by After Effects' UXP runtime as they are, without a build step (the prelude goes to the top of `host.js`). Only Adobe's documented UXP API. |
 
 ### Host TypeScript (`host/*.ts`)
 
 - **Build:** `npm run build:host` compiles with `tsconfig.host-emit.json` (to `build/host/`, gitignored) and then runs `scripts/build-host.ts`, which takes the compiled `.js` for every `.ts` entry in `MODULES`. The ES3 lint in `test/static-checks.ts` runs on that compiled output.
 - **Two TypeScript versions:** TypeScript 7 removed ES5 output, so the host is compiled by TypeScript 5.9, installed as the `typescript-es5` package (`npm:typescript@~5.9.3`); TypeScript 7 (`typescript`) does all type checking, the host's included (`npm run typecheck`), and compiles `src/`. Both packages install a `tsc` command and only one wins `node_modules/.bin/tsc`, so the npm scripts call each by path (`node node_modules/typescript/bin/tsc`, `node node_modules/typescript-es5/bin/tsc`); don't use a bare `tsc` or `npx tsc`.
-- **Types:** After Effects 22.0 (the manifest minimum). APIs added later, and the few the declarations miss, are declared in `host/env.d.ts` (optional when newer, so the feature check is enforced: `setTrackMatte`, `app.fonts`, `FontCapsOption`, `trackMatteLayer`; plus `app.path`, `Project.dirty`, `JSON` from the polyfill). The standard library is ES3: `map`, `forEach` and other ES5+ runtime APIs are compile errors, while `const` / `let`, arrows and template strings are lowered by `tsc`. Spread, destructuring, `for...of`, classes and async compile to helper functions (and break the build's duplicate-name check), so don't use them.
+- **Types:** After Effects 22.0 (the manifest minimum). APIs added later, and the few the declarations miss, are declared in `host/env.d.ts` (optional when newer, so the feature check is enforced: `setTrackMatte`, `app.fonts`, `FontCapsOption`, `trackMatteLayer`; plus `app.path` (absent in UXP), `Project.dirty`, `JSON`, `UXP_HOST`). The standard library is ES3: `map`, `forEach` and other ES5+ runtime APIs are compile errors, while `const` / `let`, arrows and template strings are lowered by `tsc`. Spread, destructuring, `for...of`, classes and async compile to helper functions (and break the build's duplicate-name check), so don't use them.
 - **Arguments:** every command is `C.<tool> = function (a: Args["<tool>"])`. `host/args.d.ts` is generated from the server's tool schemas (`scripts/host-args.ts`, run by `npm run build`; `test/static-checks.ts` fails when it is stale), so a renamed or retyped argument breaks the host's type check instead of silently reading `undefined`. Commands the server calls with other arguments (`preview_frame`'s `output_path`, `prepare_render`) are typed in `HostArgs` in `host/env.d.ts`.
 - **Narrowing:** `has(o, k)` is a type guard and `need(a, names)` an assertion function, so after `if (has(a, "time"))` `a.time` is a number, and a typo in a field name is a compile error. A check TypeScript can't follow (a boolean computed earlier) takes a `!`.
 - **Property trees:** what `property("ADBE ...")` returns depends on the match name, so `host/env.d.ts` makes it `any`; give the variable the type the path leads to when it matters (`resolvePath<PropertyGroup>(l, path)`, `Prop` = `Property<any>`). Layers, comps, items, keys and every helper's parameters are strictly typed. `getLayer` returns `AVLayer`, the kind nearly every command needs; code that may meet a camera or light checks `instanceof` or reads through `safe()`.
 - **One global scope:** files are scripts (no imports or exports), all wrapped in the same closure, so every top-level name is shared across `host/` and with the After Effects declarations. Interfaces with a colliding name **merge silently** (a `Bounds` interface merged with ScriptUI's): prefix type names (`LayerBounds`, `Affine`).
 - **Casts:** cast an operand (`(l as AVLayer).threeDLayer`, `it as Pt2s`), not a whole expression: TypeScript keeps parentheses around a cast expression, and the code should read the same compiled.
-- The type definitions are not perfect: they omit `Error.message` (ExtendScript has it; the declarations only list `description`).
+- The type definitions are not perfect: they omit `Error.message` (the declarations only list `description`).
+- **UXP differences** are handled once, in `uxp/host-prelude.js` and two helpers (`aeFile` / `filePath` in `host/core/util.ts` for paths): `app`, the classes and the enums come from `require("aftereffects")`, `KeyframeEase` influence is 0-1 in its constructor, `instanceof` matches only the exact class, paths are strings, `fs` has no synchronous `mkdir`. The full list is in [host/CLAUDE.md](../host/CLAUDE.md).
 
 ## Adding a tool
 
@@ -104,12 +106,11 @@ A tool has two halves with the same name: a schema on the server and a command i
 
 ## ExtendScript rules
 
-After Effects runs `host.jsx` in ExtendScript, an ES3 engine. `host/` is TypeScript compiled to ES5 syntax, so:
+`host/` was written for ExtendScript, an ES3 engine, and still keeps its rules (the UXP plugin runs it as modern JavaScript, so this is now a style the lint enforces, until the host moves to modern JavaScript). `host/` is TypeScript compiled to ES5 syntax, so:
 
 - `const` / `let`, arrow functions and template strings are fine (lowered). No spread, destructuring, `for...of`, classes or async: they need helper functions.
 - No ES5+ library methods (compile errors with the ES3 library types): `forEach`, `map`, `filter`, `reduce`, `some`, `every`, `Object.keys`, `Array.isArray`, `.trim()`, `.includes()`, `.startsWith()`, `.endsWith()`, `.padStart()`, `.repeat()`.
 - No `Array.prototype.indexOf`. `String.prototype.indexOf` is fine; the static check lists every `indexOf` so you can confirm each one is on a string.
-- No built-in `JSON`; `host/json.jsx` provides `JSON.stringify` and `JSON.parse`.
 - The existing code declares `var`s at the top of each function (function scope is the only scope ExtendScript has; `const` / `let` compile to `var`).
 
 `test/static-checks.ts` lints the compiled output for these, comments included, and reports `build/host/<file>:<line>`.
@@ -123,7 +124,7 @@ there, with a mock that models it and a live check.
 
 ## Releasing
 
-1. On a branch: bump the version in `package.json` **and** both versions in `panel/CSXS/manifest.xml` (`npm test` fails if they differ; the build stamps it into `host.jsx` as `AEM.version`), then `npm install --package-lock-only`.
+1. On a branch: bump the version in `package.json` **and** in `uxp/plugin/manifest.json` (`npm test` fails if they differ; the build stamps it into `host.js` as its `version`), then `npm install --package-lock-only`.
 2. Turn `## Unreleased` in `CHANGELOG.md` into `## X.Y.Z — date`.
 3. `npm run typecheck && npm test`, then commit, push and open a PR.
 4. Wait for CI to pass on every runner (`gh pr checks <n> --watch`), then merge. Pull requests run Linux and Windows; macOS runs on `main` after the merge (`gh run list --branch main`), and must pass before the next step.
@@ -137,8 +138,8 @@ Use semantic versioning: a breaking change (a removed or renamed tool or argumen
 
 | File | Checks |
 |---|---|
-| `static-checks.ts` | `host.jsx` is up to date and parses; ES3 lint of `host/`; every schema is a `z.strictObject` and every argument has a description; `tools/list` matches the host commands; `host/args.d.ts` matches the schemas; `EXPECTED_TOOLS` |
-| `mock-host.test.ts` | Layer, timeline (split, delete/insert time, align to markers, trim comp), comp, marker, item and replace-source commands against a fake After Effects DOM |
+| `static-checks.ts` | `uxp/plugin/host.js` is up to date and parses; one version in `package.json`, the plugin manifest and `host.js`; ES3 lint of `host/`; every schema is a `z.strictObject` and every argument has a description; `tools/list` matches the host commands; `host/args.d.ts` matches the schemas; `EXPECTED_TOOLS` |
+| `mock-host.test.ts` | (every `mock-*` file loads the UXP `host.js` through `test/load-host.ts`, the fake DOM standing in for `require("aftereffects")`) Layer, timeline (split, delete/insert time, align to markers, trim comp), comp, marker, item and replace-source commands against a fake After Effects DOM |
 | `mock-camera.test.ts` | Camera maths, moves, rigs, shake, look-at, 3D layers, lights, linking and 3D views against a fake DOM; effect dropdowns and parameter errors |
 | `mock-shapes.test.ts` | Path values from shape specs, the ellipse vertex order, get_keyframes round trips, comp motion blur |
 | `mock-design.test.ts` | Bounds and alignment maths (rotation, scale, parents, animated and separated position), anchor points, layer switches, solids, precompose leave-attributes, layer style and shape validation |
@@ -148,8 +149,10 @@ Use semantic versioning: a breaking change (a removed or renamed tool or argumen
 | `aerender-discovery.test.ts` | `findAerender` against fake install layouts |
 | `preview-image.test.ts` | Shrinking preview PNGs and tiling contact sheets (`src/render/image.ts`) |
 | `render-check.test.ts` | The after-render check and delivery (`src/render/check.ts`: black, frozen and silent spans, loudness) against real ffmpeg on synthetic clips; skipped when ffmpeg is missing |
-| `server.test.ts` | The built server end to end over stdio, with a fake bridge and a fake `aerender`: render lifecycle (failed start keeps old output, jobs stop on disconnect, the real output file is reported), `preview_frame` waiting, path sandboxing, the `run_jsx` gate. Skipped on Windows (uses a bash script); the `guide` tool (its map names exactly the registered tools, every example call passes its tool's schema, `get_project` points to it until read) |
-| `panel.test.ts`, `update-script.test.ts`, `register.test.ts`, `check-script.test.ts` | The panel bridge in a vm; `scripts/update.ts` against throwaway git repos; `scripts/register.ts` (the installers' Claude Desktop / Claude Code registration) with a throwaway HOME and a fake `claude`; `scripts/check.ts` (the install check) with fake After Effects prefs files and a fake bridge |
+| `server.test.ts` | The built server end to end over stdio, with a fake plugin (`test/fake-plugin.ts`) and a fake `aerender`: render lifecycle (failed start keeps old output, jobs stop on disconnect, the real output file is reported), `preview_frame` waiting, path sandboxing, the `run_jsx` gate. Skipped on Windows (uses a bash script); the `guide` tool (its map names exactly the registered tools, every example call passes its tool's schema, `get_project` points to it until read) |
+| `uxp-bridge.test.ts` | `WsBridge` against fake plugins: the handshake (a wrong token gets nothing), TIMEOUT wording (dropped or still running), BRIDGE_DOWN, the servers file; the plugin's SHA-256 |
+| `uxp-plugin.test.ts` | The real `uxp/plugin/main.js` in a vm with a fake UXP, against `WsBridge` in a child process: connecting, a server that can't prove the token, a timed-out command dropped before it starts, the Update button |
+| `update-script.test.ts`, `register.test.ts`, `check-script.test.ts` | `scripts/update.ts` against throwaway git repos; `scripts/register.ts` (the installers' Claude Desktop / Claude Code registration) with a throwaway HOME and a fake `claude`; `scripts/check.ts` (the install check) with a fake plugin |
 | `docs.test.ts` | Links and `#section` links in the Markdown, docs sections named in messages, every `AE_*` variable documented in `docs/setup.md` |
 
 CI (`.github/workflows/ci.yml`) runs `npm run typecheck` and `npm test` on macOS, Linux and Windows with Node 22 and 24.
@@ -165,12 +168,14 @@ npm run build && node test/live/run.ts --yes            # replaces the open proj
 node test/live/run.ts --yes --only spring               # checks whose name contains "spring"
 ```
 
-Each check gets its own comp. CI can't run them (no After Effects), so run them before a release and after any change to `host/` or `panel/`; when a mock gets a new quirk, add a live check for it. `scripts/mcp-client.ts` is the small stdio MCP client they use.
+Each check gets its own comp. CI can't run them (no After Effects), so run them before a release and after any change to `host/` or `uxp/`; when a mock gets a new quirk, add a live check for it. `scripts/mcp-client.ts` is the small stdio MCP client they use.
 
 ## Verification status
 
 Checked by hand on macOS with After Effects 26.3: every tool has been run against a real project, including real `aerender` renders with `render_status` and `render_cancel`, Save As and in-place saves, `import_footage` and `apply_preset`. The 3D camera, light and 3D layer tools were checked live: lens and depth-of-field setup, every move type (directions confirmed from rendered pixels), easing, rig create and remove with the animation preserved, shake, look-at, path, `set_3d` and `set_light` including materials, shadows and keyframes. Linking, the null options and all eleven 3D views were checked live too.
 
-Blend modes and adjustment layers were checked from preview pixels in After Effects 26.3: red over blue gives red (NORMAL), magenta (ADD, SCREEN, DIFFERENCE) and black (MULTIPLY); an adjustment layer with Invert turns the red cyan and leaves the empty background alone, and with `adjustment: false` it is a plain white solid (inverted to black). `test/live/run.ts` keeps checking both. `run_jsx` is checked live: refused (FORBIDDEN) when disabled, and when enabled it returns numbers, strings, arrays and plain objects as JSON, an After Effects object as its name, and a thrown error or a script ExtendScript cannot parse as AE_ERROR. Not exercised yet: the Windows installer, and After Effects before 26.3 (the `set_text` `ranges` UNSUPPORTED path is mock-tested only).
+Blend modes and adjustment layers were checked from preview pixels in After Effects 26.3: red over blue gives red (NORMAL), magenta (ADD, SCREEN, DIFFERENCE) and black (MULTIPLY); an adjustment layer with Invert turns the red cyan and leaves the empty background alone, and with `adjustment: false` it is a plain white solid (inverted to black). `test/live/run.ts` keeps checking both. `run_jsx` is checked live: refused (FORBIDDEN) when disabled, and when enabled it returns numbers, strings, arrays and plain objects as JSON, an After Effects object as its name, and a thrown error or a script that does not parse as AE_ERROR. Not exercised yet: the Windows installer, and After Effects before 26.3 (the `set_text` `ranges` UNSUPPORTED path is mock-tested only).
 
 The repository restructure (the server split into `src/tools/`, the host script split into `host/`) was verified with `npm test`, an unchanged `tools/list`, and a function-by-function comparison of the generated `host.jsx` with the previous hand-written one; a live smoke test on After Effects 26.3 (macOS) then passed: get_project, create_comp, shape/text/camera layers, set_keyframes with easing, add_property (text animator and property), set_text, preview_frame, get_camera, precompose and a NOT_FOUND lookup. render_start was not rerun after the restructure.
+
+On the `uxp-migration` branch the whole live suite passes, 35/35, in After Effects (Beta) 27.1 through the UXP plugin (macOS), the same suite 2.28.0 passed under CEP in After Effects 27.0. The install through Adobe's plugin installer and the release After Effects 27.0 are not checked yet.

@@ -46,12 +46,12 @@ npm test            # builds, then runs every test; no After Effects needed
    lines and `EXPECTED_TOOLS` all go back. Keep generally useful fixes found along the way, as separate
    changelog entries.
 
-## 2. Host code (ExtendScript, `host/`)
+## 2. Host code (`host/`)
 
-1. **ES3 output.** `host/` is TypeScript compiled to ES5 syntax for an ES3 engine. `const` / `let` / arrows /
+1. **ES3 output.** `host/` was written for ExtendScript (an ES3 engine) and is still TypeScript compiled to ES5 syntax to those rules, although the UXP plugin runs it as modern JavaScript (moving it to modern JavaScript is a later step on `uxp-migration`). `const` / `let` / arrows /
    template strings are lowered and fine; spread, destructuring, `for...of`, classes and async need helpers and are
    not. ES5+ library methods are type errors (the ES3 library types). The lint in `npm test` checks the compiled
-   output: no `Array.prototype.indexOf`, no `...` or backticks even in comments (comments are copied into host.jsx).
+   output: no `Array.prototype.indexOf`, no `...` or backticks even in comments (comments are copied into the built host).
    Commands take `a: Args["<tool>"]` (generated, never edit `host/args.d.ts`); type parameters, don't reach for `any`
    except for property trees (`property()` results).
 2. **No Java reserved words as names**: `long`, `int`, `char`, `byte`, `short`, `float`, `double`, `final`, `native`,
@@ -101,10 +101,12 @@ npm test            # builds, then runs every test; no After Effects needed
 4. **`npm test` and `npm run typecheck` must both pass locally before every commit.**
 5. **A green `npm test` does not prove a host change works.** See section 5.
 
-## 5. Verify in real After Effects (any change to `host/` or `panel/`)
+## 5. Verify in real After Effects (any change to `host/` or `uxp/`)
 
-1. `npm run build`, `bash scripts/install.sh`, then `node .claude/skills/run-ae-motion/driver.ts reload-host` and
-   **check it printed `"ok": true`**. If it did not, After Effects is still running the old code (see 2.2).
+1. With the plugin loaded by **Load & Watch** in the UXP Developer Tool (After Effects (Beta), docs/development.md),
+   `node .claude/skills/run-ae-motion/driver.ts reload-host`, and **check it printed `"reloaded"` with the plugin**. If it
+   did not, After Effects is still running the old code. A change to `uxp/plugin/manifest.json` needs Unload, then
+   Load in the UXP Developer Tool.
 2. Exercise the change with the driver (`call` or `script`), including its error paths.
 3. Run the live tests: `node test/live/run.ts --yes` (replaces the open project). They check the behaviours the mocks
    model against real After Effects; a mock that no longer matches shows up here and nowhere else. When you add a
@@ -122,7 +124,7 @@ Update in the same change: `docs/tools.md` (tool reference, new tools), `CLAUDE.
 Install and setup docs have one job each; put a change in the one it belongs to:
 
 - `README.md`: for people, in plain words. What it is, how it works, what you need, how to install (with Claude or by
-  hand) and the two steps in After Effects, then at the end the tool table (what you can ask for, by area) and how to
+  hand) and the step in After Effects, then at the end the tool table (what you can ask for, by area) and how to
   contribute. No settings, error codes or troubleshooting.
   Change it only when what a user does to install changes.
 - `INSTALL.md`: the same install for AI agents, step by step, with every command and what to check. Change it with
@@ -140,7 +142,7 @@ reads but `docs/setup.md` doesn't document.
 release. The maintainer merges (step 4) and releases (steps 2 and 5).
 
 1. Work on a branch, never on `main`.
-2. Release (maintainer): bump the version in `package.json` and both places in `panel/CSXS/manifest.xml`, turn `## Unreleased`
+2. Release (maintainer): bump the version in `package.json` and `uxp/plugin/manifest.json`, turn `## Unreleased`
    into `## X.Y.Z — date`, then `npm install --package-lock-only`, `npm run typecheck`, `npm test`, and the live tests
    (`node test/live/run.ts --yes`) when After Effects is available.
 3. Commit with the attribution line, push, open a PR whose description says what changed, why, and how it was
@@ -161,6 +163,6 @@ release. The maintainer merges (step 4) and releases (steps 2 and 5).
 - [ ] ES3 clean, no reserved-word names, flags tested `=== true`, read-only stays read-only
 - [ ] Errors in the standard format with hints; paths sandboxed; destructive results report what they removed
 - [ ] Tests added (fail without the change); no fixed sleeps; `npm test` + `npm run typecheck` pass
-- [ ] Host change reloaded (`"ok": true`) and verified live; `test/live/run.ts` passes; visual changes previewed
+- [ ] Host change reloaded (`reload-host` printed the plugin) and verified live; `test/live/run.ts` passes; visual changes previewed
 - [ ] Docs and `CHANGELOG.md` updated
 - [ ] CI green on every runner before merge; macOS green on `main` before tag + release

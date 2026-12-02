@@ -13,8 +13,8 @@ type Review = { issues: Issue[]; stats: Record<string, unknown> };
 /** An issue's sort time as the host's comparator reads it: a number, the first of a list, else 0. */
 const issueTime = (x: Issue): number => (typeof x.t === "number" ? x.t : Array.isArray(x.t) && typeof x.t[0] === "number" ? x.t[0] : 0);
 
-/** The host answered "Unknown command": After Effects still runs a host.jsx from before that command (the installer
- * not re-run, or the panel not reopened). */
+/** The host answered "Unknown command": After Effects still runs a host from before that command (the installer not
+ * re-run, or After Effects not restarted). */
 const unknownCommand = (r: BridgeResult): boolean => !r.ok && r.error.code === "BAD_ARGS" && /^Unknown command/.test(r.error.message);
 
 /**

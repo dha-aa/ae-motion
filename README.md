@@ -13,7 +13,7 @@ https://github.com/user-attachments/assets/c05af0f1-3f7e-4a31-84ef-cbc0fb87006d
 Claude can't use After Effects by itself. This project gives it a way in, with two parts:
 
 1. **A small program on your computer** that Claude talks to.
-2. **A panel inside After Effects** that does what the program asks.
+2. **A panel inside After Effects** (a UXP plugin) that does what the program asks.
 
 You type *"make a 5 second title that slides in"*. Claude tells the program, the program tells the panel, and the
 panel makes the comp, layers and keyframes in your open project. They are normal After Effects layers: you can edit
@@ -21,7 +21,7 @@ them, and undo anything.
 
 ## What you need
 
-- After Effects 2022 or newer, on a Mac or Windows PC
+- After Effects 2027 (27.0) or newer, on a Mac or Windows PC
 - Claude Code or Claude Desktop
 
 ## Install with Claude (easiest)
@@ -36,7 +36,7 @@ them, and undo anything.
    first, then installs it. Claude asks your permission before each command it runs on your computer: that is
    normal, allow them. (Claude follows [INSTALL.md](INSTALL.md), the step-by-step version written for AI agents.)
 
-2. Do the two steps below in After Effects, then tell Claude you're done. Claude checks that everything works.
+2. Do the step below in After Effects, then tell Claude you're done. Claude checks that everything works.
 
 ## Install by hand
 
@@ -49,18 +49,15 @@ them, and undo anything.
    node scripts/update.ts
    ```
 
-3. Do the two steps below in After Effects.
+3. Do the step below in After Effects.
 4. Check it: run `node scripts/check.ts --ae` in the same folder. It tells you if anything is missing.
 
-## The two steps in After Effects
+## The step in After Effects
 
-Both ways of installing end with these. Only you can do them.
+Both ways of installing end with this. Only you can do it.
 
-1. **Allow scripts.** Open **After Effects > Settings > Scripting & Expressions** (on Windows: **Edit > Preferences >
-   Scripting & Expressions**; older Mac versions say **Preferences** instead of **Settings**) and turn on **Allow
-   Scripts to Write Files and Access Network**.
-2. **Open the panel.** Restart After Effects, then open **Window > Extensions > AE Motion MCP**. Keep it open while
-   you work (dock it, and it opens by itself next time).
+**Open the panel.** Restart After Effects, then open **Window > UXP Plugins > AE Motion MCP**. Keep it open while you
+work (dock it, and it opens by itself next time). It says "connected" once Claude has started.
 
 Then restart Claude Desktop, or start a new Claude Code session. Now ask in any chat, with your project open in After
 Effects: *"Create a 1920x1080 comp, 5 seconds, with a title that slides in, and show me a frame."*

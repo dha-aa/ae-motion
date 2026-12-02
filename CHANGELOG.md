@@ -2,6 +2,26 @@
 
 All notable changes. Versions follow [semantic versioning](https://semver.org); each release is a git tag `vX.Y.Z`, which is what the update check looks for.
 
+## Unreleased
+
+Moves ae-motion from Adobe's CEP to UXP (a major version: After Effects 2027 / 27.0 or later is now required). Adobe turns CEP off by default in December 2028 and removes it a year later; UXP is its replacement.
+
+### Changed
+- **The After Effects side is a UXP plugin** (Window > UXP Plugins > AE Motion MCP) instead of a CEP panel. It uses only Adobe's documented UXP API and runs the same commands as before: the live test suite passes in full (35/35) in After Effects (Beta) 27.1.
+- **The installer installs the plugin with Adobe's plugin installer** (the one that comes with the Creative Cloud app) and removes the old CEP panel. "Allow Scripts to Write Files and Access Network" and unsigned CEP panels (`PlayerDebugMode`) are no longer needed.
+- **The connection runs the other way:** a UXP plugin can't accept connections, so the MCP server listens (on `127.0.0.1`, ports 47700-47719) and the plugin connects to every server running (Claude Code and Claude Desktop at once). The token is never sent: both sides prove they hold it, so another program can neither drive After Effects through the plugin nor pose as it.
+- `run_jsx` runs JavaScript against the UXP API (`app`, the classes and the enums are in scope), not ExtendScript.
+- The panel's Update button asks a connected MCP server to run the update (a UXP plugin can't start programs); afterwards, restart After Effects and your AI client.
+
+### Added
+- A `TIMEOUT` says exactly whether the command had started: the plugin reports it, and drops a command that timed out while waiting. A disconnect during a call is `BRIDGE_DOWN` and says the same.
+- `preview_frame` waits inside After Effects until the PNG is written.
+- `render_start` uses the aerender of After Effects (Beta) when the Beta is the one running.
+- Unexpected errors carry the place in the code they came from (a stack frame) in the hint.
+
+### Known gaps
+- Mesh layers (`add_layer` `kind: mesh`): the colour and material can't be set, because After Effects (Beta) 27.1's UXP API can't reach the mesh material. The mesh is still made, and the result has a `note` saying so.
+
 ## 2.28.0 — 2026-12-02
 
 ### Added

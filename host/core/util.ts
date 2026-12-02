@@ -19,7 +19,7 @@ function need<T, K extends keyof T & string>(a: T, names: K[]): asserts a is Wit
 // Run fn and return its result, or undefined if it throws (for optional DOM reads that differ between versions).
 function safe<T>(fn: () => T): T | undefined { try { return fn(); } catch (e) { return undefined; } }
 
-// Files at the After Effects boundary. ExtendScript (CEP) passes and returns File objects; the UXP API passes and
+// Files at the After Effects boundary. ExtendScript (ae-motion 2.x) passed and returned File objects; the UXP API passes and
 // returns path strings (UXP_HOST is set by the UXP prelude, uxp/host-prelude.js). File itself is a small fs-backed
 // stand-in under UXP, so host code keeps using new File(path).exists / .fsName.
 function aeFile(f: File): any { return typeof UXP_HOST !== "undefined" ? f.fsName : f; }
