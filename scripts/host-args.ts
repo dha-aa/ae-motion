@@ -81,7 +81,17 @@ export async function listTools(): Promise<{ name: string; inputSchema: Schema }
   return tools;
 }
 
+/** Writes text to file unless the file already holds it (line endings aside); returns whether it wrote. A Windows
+ *  checkout (core.autocrlf) has CRLF line endings, and rewriting the same content with LF makes git list the file as
+ *  changed, which stops scripts/update.ts (the panel's Update button). */
+export function writeIfChanged(file: string, text: string): boolean {
+  const current = fs.existsSync(file) ? fs.readFileSync(file, "utf8").replace(/\r\n/g, "\n") : null;
+  if (current === text.replace(/\r\n/g, "\n")) return false;
+  fs.writeFileSync(file, text);
+  return true;
+}
+
 if (process.argv[1] && import.meta.url === new URL("file://" + path.resolve(process.argv[1])).href) {
-  fs.writeFileSync(ARGS_OUT, argsFile(await listTools(), SERVER_ONLY));
-  console.log("wrote " + path.relative(ROOT, ARGS_OUT));
+  const wrote = writeIfChanged(ARGS_OUT, argsFile(await listTools(), SERVER_ONLY));
+  console.log(path.relative(ROOT, ARGS_OUT) + (wrote ? ": written" : " is current"));
 }

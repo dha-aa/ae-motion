@@ -53,8 +53,8 @@ node scripts/update.ts
 It checks out the newest release (a `vX.Y.Z` tag: `main` can hold unreleased work, and the panel's Update button
 installs releases only, so installing `main` would have the first Update move it back), then runs the installer for
 this OS. That takes about a minute (`npm install`, build) and does everything that can be scripted: it builds the
-server and checks it starts (`Server: starts and lists N tools`), installs the After Effects panel, allows unsigned
-panels, and registers the server with Claude Desktop and with Claude Code (user scope, every project). Read its
+server and checks it starts (`Server: starts and lists N tools`), installs the After Effects panel (signed on this
+computer; the `Panel installed ...` line says whether it worked), allows unsigned panels as a fallback, and registers the server with Claude Desktop and with Claude Code (user scope, every project). Read its
 output. The lines starting `Claude Desktop:` and `Claude Code:` say what it registered or skipped and why. If it
 fails, show the user the error; do not edit files in the repo to work around it.
 

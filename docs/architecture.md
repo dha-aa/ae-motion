@@ -57,7 +57,8 @@ panel/                      the CEP extension that gets installed into After Eff
 scripts/
   build-host.ts             concatenates host/ into panel/host/host.jsx (run by Node directly)
   host-args.ts              writes host/args.d.ts from tools/list
-  install.sh, install.ps1   build, copy panel/ into the CEP folder, enable unsigned panels
+  install.sh, install.ps1   build, install panel/ (install-panel.ts), enable unsigned panels as a fallback
+  install-panel.ts          copy panel/ into the CEP folder signed (self-signed, ZXPSignCmd), write install.json
 
 test/                       runs without After Effects (see docs/development.md)
 docs/                       this documentation

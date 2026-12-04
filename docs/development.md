@@ -23,7 +23,7 @@ What a change needs before you can see it in After Effects:
 | You changed | Then |
 |---|---|
 | `src/` | `npm run build`, restart the MCP server from your client |
-| `host/` or `panel/` | `npm run build`, re-run the installer (copies `panel/` into the CEP folder), close and reopen the panel |
+| `host/` or `panel/` | `npm run build`, re-run the installer (installs `panel/` into the CEP folder, signed), close and reopen the panel |
 
 `panel/host/host.jsx` is generated and gitignored. Edit the files in `host/`, never the generated file.
 
@@ -150,6 +150,7 @@ Use semantic versioning: a breaking change (a removed or renamed tool or argumen
 | `render-check.test.ts` | The after-render check and delivery (`src/render/check.ts`: black, frozen and silent spans, loudness) against real ffmpeg on synthetic clips; skipped when ffmpeg is missing |
 | `server.test.ts` | The built server end to end over stdio, with a fake bridge and a fake `aerender`: render lifecycle (failed start keeps old output, jobs stop on disconnect, the real output file is reported), `preview_frame` waiting, path sandboxing, the `run_jsx` gate. Skipped on Windows (uses a bash script); the `guide` tool (its map names exactly the registered tools, every example call passes its tool's schema, `get_project` points to it until read) |
 | `panel.test.ts`, `update-script.test.ts`, `register.test.ts`, `check-script.test.ts` | The panel bridge in a vm; `scripts/update.ts` against throwaway git repos; `scripts/register.ts` (the installers' Claude Desktop / Claude Code registration) with a throwaway HOME and a fake `claude`; `scripts/check.ts` (the install check) with fake After Effects prefs files and a fake bridge |
+| `install-panel.test.ts` | `scripts/install-panel.ts` with a fake `ZXPSignCmd`: the panel installed signed and verified in place, the unsigned fallback when any step fails, `AE_MCP_SIGN_PANEL=0`, `install.json` next to the bridge file, the pinned-hash download and its cache |
 | `docs.test.ts` | Links and `#section` links in the Markdown, docs sections named in messages, every `AE_*` variable documented in `docs/setup.md` |
 
 CI (`.github/workflows/ci.yml`) runs `npm run typecheck` and `npm test` on macOS, Linux and Windows with Node 22 and 24.

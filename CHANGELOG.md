@@ -2,6 +2,15 @@
 
 All notable changes. Versions follow [semantic versioning](https://semver.org); each release is a git tag `vX.Y.Z`, which is what the update check looks for.
 
+## Unreleased
+
+### Fixed
+- The panel loads where After Effects ignores `PlayerDebugMode`. After Effects 2027 on a Windows 11 computer did, so it refused the unsigned panel ("Signature verification failed" in the CEP log, the panel never connected; issue #69). The installer now signs the panel on your computer with a self-signed certificate (Adobe's `ZXPSignCmd`, downloaded once and checked against a pinned SHA-256). If signing fails it installs the panel unsigned as before and says why; `PlayerDebugMode` is still set as the fallback for older versions. `AE_MCP_SIGN_PANEL=0` skips signing.
+- The panel's Update button works on Windows after an install. The build rewrote `host/args.d.ts` with LF line endings over the CRLF checkout, so git listed it as changed and the update refused to run ("Local changes in host/args.d.ts"). The build now leaves the file alone unless its content changed. An install already stuck on this needs `git checkout -- host/args.d.ts` once in the ae-motion folder.
+
+### Changed
+- `install.json` (for the panel's Update button) is written to `~/.ae-motion-mcp/`, next to the bridge file, instead of into the panel folder, because a file changed after signing breaks the signature. Panels from earlier installs still find it in the old place until their next update.
+
 ## 2.28.0 — 2026-12-02
 
 ### Added

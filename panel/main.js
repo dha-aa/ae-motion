@@ -12,7 +12,7 @@
 // Updates: the MCP server checks for new releases (at most daily) and caches the answer in update.json next to the
 // bridge file; this panel only reads that file (no network) and shows a line when a newer version exists. Its Update
 // button runs scripts/update.ts (checks out the newest release tag, then runs the installer) in the repo named by
-// install.json (written by the installer), then loads the new host script and restarts the panel.
+// install.json (written by the installer next to the bridge file), then loads the new host script and restarts the panel.
 //
 // Tokens: the MCP server estimates what it adds to the model's context (tool results, images, tool definitions) and
 // writes usage/<pid>.json next to the bridge file (src/usage.ts); this panel reads those files every 2 s.
@@ -119,8 +119,14 @@
   })();
   var updating = false, armed = null;
 
+  // install.json sits next to the bridge file: the panel folder is signed, so the installer writes nothing into it.
+  // Older installs wrote it into the panel folder, which keeps working until their next update.
   function readInstall() {
-    try { return JSON.parse(fs.readFileSync(path.join(panelDir, "install.json"), "utf8").replace(/^\uFEFF/, "")); } catch (e) { return null; }
+    var dirs = [path.dirname(bridgeFile), panelDir], i;
+    for (i = 0; i < dirs.length; i++) {
+      try { return JSON.parse(fs.readFileSync(path.join(dirs[i], "install.json"), "utf8").replace(/^\uFEFF/, "")); } catch (e) {}
+    }
+    return null;
   }
   function showLog(text, ok) {
     var el = $("update-log");

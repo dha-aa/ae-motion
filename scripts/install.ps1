@@ -1,7 +1,9 @@
 # Installs the AE Motion MCP panel (Windows) and builds the MCP server.
 #   1. npm install; npm run build   (dist\ and panel\host\host.jsx)
-#   2. copy panel\ into the CEP extensions folder, plus install.json (repo path, PATH) for the panel's Update button
-#   3. allow unsigned CEP panels (PlayerDebugMode)
+#   2. install panel\ into the CEP extensions folder, signed, plus install.json (repo path, PATH) next to the bridge
+#      file for the panel's Update button (scripts\install-panel.ts)
+#   3. allow unsigned CEP panels (PlayerDebugMode): the fallback when signing fails, and for After Effects versions
+#      that still honour it
 #   4. check the built server starts (scripts\check.ts)
 #   5. register the server with Claude Desktop and Claude Code (scripts\register.ts; AE_MCP_REGISTER=0 skips it)
 $ErrorActionPreference = "Stop"
@@ -28,13 +30,11 @@ try {
 node (Join-Path $here "scripts\check.ts")
 if ($LASTEXITCODE -ne 0) { throw "the built server does not start" }
 
-if (Test-Path $dest) { Remove-Item -Recurse -Force $dest }
-New-Item -ItemType Directory -Force -Path $dest | Out-Null
-Copy-Item -Recurse -Force (Join-Path $here "panel\*") $dest
-# For the panel's Update button: where the repo is, and a PATH that finds git, node and npm.
-@{ repo = $here; path = $env:PATH } | ConvertTo-Json -Compress | Set-Content -Encoding UTF8 (Join-Path $dest "install.json")
+# Signed on this computer (After Effects can ignore PlayerDebugMode); unsigned if signing fails
+node (Join-Path $here "scripts\install-panel.ts") $dest
+if ($LASTEXITCODE -ne 0) { throw "installing the panel failed" }
 
-# Allow unsigned CEP panels
+# Allow unsigned CEP panels: the fallback when the panel could not be signed
 foreach ($v in 9, 10, 11, 12) {
   reg add "HKCU\Software\Adobe\CSXS.$v" /v PlayerDebugMode /t REG_SZ /d 1 /f | Out-Null
 }

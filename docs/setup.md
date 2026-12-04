@@ -34,10 +34,14 @@ Installing with an agent ([INSTALL.md](../INSTALL.md)) checks all of these and, 
 The installer:
 
 1. Runs `npm install && npm run build`, which produces the server (`dist/`) and the panel's host script (`panel/host/host.jsx`), then checks the built server starts (`scripts/check.ts`), so a broken build fails the install instead of the first tool call.
-2. Copies `panel/` into the CEP extensions folder:
+2. Installs `panel/` into the CEP extensions folder, signed (`scripts/install-panel.ts`):
    - macOS: `~/Library/Application Support/Adobe/CEP/extensions/com.aemotion.mcp`
    - Windows: `%APPDATA%\Adobe\CEP\extensions\com.aemotion.mcp`
-3. Enables unsigned CEP panels (`PlayerDebugMode`, CSXS 9 to 12). This per-user setting is required for any panel that isn't signed by Adobe.
+
+   After Effects loads an unsigned panel only when `PlayerDebugMode` is on, and some installs ignore that setting (After Effects 2027 on a Windows 11 computer did, [issue #69](https://github.com/dha-aa/ae-motion/issues/69)). So the installer signs the panel on your computer with a self-signed certificate it makes for this install and deletes afterwards (CEP checks that the files match the signature, not who signed them). It uses Adobe's `ZXPSignCmd` 4.1.3, downloaded once from [Adobe-CEP/CEP-Resources](https://github.com/Adobe-CEP/CEP-Resources/tree/master/ZXPSignCMD), checked against a pinned SHA-256 and kept in `~/.ae-motion-mcp/zxpsign/`. If signing fails (no network, or an Apple silicon Mac without Rosetta: Adobe's macOS build is Intel-only), the panel is installed unsigned as before and the installer says why. `AE_MCP_SIGN_PANEL=0` skips signing.
+
+   It also writes `install.json` (the repo folder, and a `PATH` that finds `git`, `node` and `npm`) next to the bridge file, for the panel's Update button. Not into the panel folder: a file changed after signing breaks the signature.
+3. Enables unsigned CEP panels (`PlayerDebugMode`, CSXS 9 to 12), the fallback for a panel that could not be signed, on After Effects versions that still honour it.
 4. Registers the server with **Claude Desktop** (adds `ae-motion` to `claude_desktop_config.json`, keeping your other servers and settings; restart Claude Desktop) and **Claude Code** (user scope, so it works in every project). It keeps an `env` you added to an existing entry, skips a client that isn't installed, and never touches a config file that isn't valid JSON. Set `AE_MCP_REGISTER=0` to skip this step (`AE_MCP_REGISTER=0 bash scripts/install.sh`).
 
 ## Install by hand
@@ -45,8 +49,8 @@ The installer:
 Without the installer scripts:
 
 1. In the repo folder run `npm install && npm run build`.
-2. Copy the contents of `panel/` into the extensions folder above, in a folder named `com.aemotion.mcp`.
-3. Enable unsigned panels.
+2. Copy the contents of `panel/` into the extensions folder above, in a folder named `com.aemotion.mcp`. To install it signed instead (needed where After Effects ignores `PlayerDebugMode`), run `node scripts/install-panel.ts <that folder>`, which also writes `install.json`.
+3. Enable unsigned panels (not needed for a signed panel).
    - macOS: `for v in 9 10 11 12; do defaults write com.adobe.CSXS.$v PlayerDebugMode 1; done`
    - Windows: for each of 9 to 12, `reg add "HKCU\Software\Adobe\CSXS.<v>" /v PlayerDebugMode /t REG_SZ /d 1 /f`
 4. [Register the server](#register-with-your-client-by-hand), then do [the two steps in After Effects](../README.md#the-two-steps-in-after-effects).
@@ -115,6 +119,8 @@ All settings are environment variables on the MCP server process. The one except
 | `AE_MCP_UPDATE_CHECK` | Set to `0` to turn off the daily check for new releases (see [Updates](#updates)). |
 | `AE_MCP_UPDATE_URL` | Where the update check lists version tags (default: GitHub's tags API for this repository). For mirrors and tests. |
 | `AE_MCP_REGISTER` | Installer only: set to `0` to skip registering with Claude Desktop and Claude Code. |
+| `AE_MCP_SIGN_PANEL` | Installer only: set to `0` to install the panel unsigned (it then needs `PlayerDebugMode`, see [What the installer does](#what-the-installer-does)). |
+| `AE_MCP_ZXPSIGNCMD` | Installer only: full path to a `ZXPSignCmd` you already have, used instead of downloading Adobe's. |
 
 ## Security
 
@@ -122,6 +128,7 @@ All settings are environment variables on the MCP server process. The one except
 - File paths passed to tools (`import_footage`, `apply_preset`, `save_project`, render output) must be inside `AE_MCP_ALLOWED_DIRS`.
 - `run_jsx` can execute anything After Effects can, so it is off unless you opt in.
 - Installing the panel turns on `PlayerDebugMode` for CEP, which lets this user load any unsigned panel. Turn it back off if you uninstall (see [Uninstalling](#uninstalling)).
+- The panel's signature is self-signed on your computer. It proves the installed files haven't changed since the install, not who wrote them. The certificate and its password are thrown away after signing; nothing secret is kept. The downloaded `ZXPSignCmd` is used only if its SHA-256 matches the one pinned in `scripts/install-panel.ts`.
 
 ## Troubleshooting
 
@@ -131,6 +138,7 @@ All settings are environment variables on the MCP server process. The one except
 | `BRIDGE_DOWN`: rejected the token (stale bridge file) | After Effects was restarted or the panel reloaded. Close and reopen the panel. |
 | `BRIDGE_DOWN`: Cannot reach the After Effects panel | After Effects isn't running, or the panel is closed. Check the status line in the panel. |
 | The panel isn't in the **Window > Extensions** menu | Re-run the installer, make sure `PlayerDebugMode` is set for your CSXS version, then fully restart After Effects. |
+| The panel stays blank; the CEP log (below) says `Signature verification failed for extension com.aemotion.mcp.panel` | The panel is unsigned and this After Effects ignores `PlayerDebugMode` (After Effects 2027 on a Windows 11 computer did). Re-run the installer and read its `Panel installed ...` line: it should say `signed`. If it says `unsigned`, it gives the reason (often no network for the one-time `ZXPSignCmd` download; or set `AE_MCP_ZXPSIGNCMD`). The same error after a hand edit of the installed panel folder means a file changed after signing: re-run the installer. |
 | Panel status shows "Cannot write bridge file" | `~/.ae-motion-mcp/` can't be created or written by your user. Fix the folder permissions, or point `AE_MCP_BRIDGE_FILE` somewhere writable (for both the panel and the server). |
 | `preview_frame` or `import_footage` fail with a scripting permission error | Enable **Allow Scripts to Write Files and Access Network** in After Effects (**After Effects > Settings** on macOS, **Edit > Preferences** on Windows, then **Scripting & Expressions**). |
 | `FORBIDDEN`: path outside the allowed folders | Add the folder to `AE_MCP_ALLOWED_DIRS`. |
@@ -141,6 +149,7 @@ All settings are environment variables on the MCP server process. The one except
 | `EXISTS` on `render_start` | The output file exists. Pass `overwrite: true` or choose another path. |
 | `UNSUPPORTED` on `preview_frame` | Your After Effects version has no `saveFrameToPng`. Update After Effects. |
 | `AE_ERROR` with hint "ExtendScript line N" | N is a line of the installed `panel/host/host.jsx`; the `// ---- host/<file> ----` banners there show which source file it came from. Please open an issue. |
+| Update fails with `Local changes in host/args.d.ts` (Windows) | Only line endings differ: builds before the fix rewrote this generated file with LF over git's CRLF checkout. Run `git checkout -- host/args.d.ts` in the ae-motion folder, then update again. |
 | `Unknown file extension ".ts"` during install or `npm test` | Your Node.js is older than 22.18, which cannot run `.ts` files directly. Update Node.js (`node --version` to check). |
 | Changes to the server don't show up | Run `npm run build`, then restart the MCP server from your client. Changes under `host/` or `panel/` also need the installer re-run and the panel reopened. |
 
@@ -158,7 +167,7 @@ How the check works: the MCP server asks GitHub for the repository's version tag
 
 ## Updating
 
-**From the panel:** click **Update to vX.Y.Z** (or **Reinstall**) in the AE Motion MCP panel, then click again to confirm. It runs `scripts/update.ts` in your ae-motion folder, which checks out the newest release tag (never unreleased work on `main`) and runs the installer, shows the output, and restarts the panel with the new version; then restart your AI client so it uses the new server. The checkout is left on that tag (`git switch main` goes back). The panel finds the folder and your `git` / `node` / `npm` through `install.json`, which the installer writes, so a panel installed before this button existed needs one manual update first. If you have local changes, it stops and says so: commit or stash them, or update by hand.
+**From the panel:** click **Update to vX.Y.Z** (or **Reinstall**) in the AE Motion MCP panel, then click again to confirm. It runs `scripts/update.ts` in your ae-motion folder, which checks out the newest release tag (never unreleased work on `main`) and runs the installer, shows the output, and restarts the panel with the new version; then restart your AI client so it uses the new server. The checkout is left on that tag (`git switch main` goes back). The panel finds the folder and your `git` / `node` / `npm` through `install.json`, which the installer writes next to the bridge file (older installs: in the panel folder), so a panel installed before this button existed needs one manual update first. If you have local changes, it stops and says so: commit or stash them, or update by hand.
 
 **By hand:** in the repo folder, `node scripts/update.ts` (the newest release, then the installer; the same command installs). Or `git pull` for the latest `main`, then run the installer again (`bash scripts/install.sh`, or `./scripts/install.ps1` on Windows; it rebuilds and replaces the installed panel). Reopen the AE Motion MCP panel (or restart After Effects) and restart the MCP server from your client. The panel's Version line shows the new version.
 
@@ -166,7 +175,7 @@ How the check works: the MCP server asks GitHub for the repository's version tag
 
 1. Remove the server from your client (`claude mcp remove -s user ae-motion`, or delete the entry from the Claude Desktop config).
 2. Delete the installed panel folder (see [What the installer does](#what-the-installer-does)).
-3. Delete `~/.ae-motion-mcp/`.
+3. Delete `~/.ae-motion-mcp/` (it also holds `install.json` and the downloaded `ZXPSignCmd`).
 4. Optional: turn unsigned panels back off.
    - macOS: `for v in 9 10 11 12; do defaults delete com.adobe.CSXS.$v PlayerDebugMode; done`
    - Windows: delete the `PlayerDebugMode` value under `HKCU\Software\Adobe\CSXS.9` to `CSXS.12`.

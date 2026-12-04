@@ -244,7 +244,8 @@ await t("version line and update notice come from the host and update.json", asy
 await t("Update needs install.json, and two clicks", async () => {
   els["update-btn"].click(); els["update-btn"].click();
   if (!/re-run the installer/.test(els["update-log"].textContent)) throw new Error("no install.json: " + els["update-log"].textContent);
-  fs.writeFileSync(path.join(panelDir, "install.json"), "﻿" + JSON.stringify({ repo, path: "/opt/fake/bin" })); // PowerShell writes a BOM
+  // next to the bridge file: the panel folder is signed, so nothing is written into it
+  fs.writeFileSync(path.join(tmp, "state", "install.json"), "﻿" + JSON.stringify({ repo, path: "/opt/fake/bin" })); // a BOM is tolerated
   els["update-btn"].click();
   eq([spawned.length, els["update-btn"].textContent], [0, "Click again to confirm"], "first click only arms");
   els["update-btn"].click();
@@ -269,10 +270,19 @@ await t("a failed update shows the output and re-enables the button", async () =
   eq([els["update-log"].className, els["update-btn"].disabled], ["bad", false], "error state");
 });
 
+await t("an older install's install.json in the panel folder still works", async () => {
+  fs.rmSync(path.join(tmp, "state", "install.json"));
+  fs.writeFileSync(path.join(panelDir, "install.json"), "﻿" + JSON.stringify({ repo, path: "/opt/old/bin" })); // PowerShell wrote a BOM
+  els["update-btn"].click(); els["update-btn"].click();
+  eq([spawned.length, spawned[2]?.opts.cwd], [3, repo], "update runs from the old location");
+  if (!spawned[2].opts.env.PATH.startsWith("/opt/old/bin")) throw new Error("PATH " + spawned[2].opts.env.PATH);
+  spawned[2].exit(1, "stop here");
+});
+
 await t("an ae-motion folder without scripts/update.ts is not updated", async () => {
   fs.rmSync(path.join(repo, "scripts", "update.ts"));
   els["update-btn"].click(); els["update-btn"].click();
-  eq(spawned.length, 2, "nothing spawned");
+  eq(spawned.length, 3, "nothing spawned");
   if (!/update by hand/.test(els["update-log"].textContent)) throw new Error(els["update-log"].textContent);
 });
 

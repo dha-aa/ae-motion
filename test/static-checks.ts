@@ -10,7 +10,7 @@ import { fileURLToPath } from "node:url";
 import { spawn, execFileSync } from "node:child_process";
 import type { Tool } from "@modelcontextprotocol/server";
 import { buildHost, emittedPath, HOST_OUT, HOST_SOURCES } from "../scripts/build-host.ts";
-import { ARGS_OUT, argsFile, SERVER_ONLY } from "../scripts/host-args.ts";
+import { ARGS_OUT, argsFile, SERVER_ONLY, writeIfChanged } from "../scripts/host-args.ts";
 import { Ajv2020 } from "ajv/dist/2020.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -107,7 +107,17 @@ const loose = tools.filter((t) => t.inputSchema.additionalProperties !== false).
 report(loose.length === 0, `every input schema rejects unknown keys${loose.length ? " (" + loose.join(", ") + ")" : ""}`);
 // the host's argument types (host/args.d.ts) are generated from these schemas: a stale file type-checks the host
 // against arguments the server no longer sends
-report(fs.readFileSync(ARGS_OUT, "utf8") === argsFile(tools as Parameters<typeof argsFile>[0], SERVER_ONLY), "host/args.d.ts matches the tool schemas (run `npm run build`)");
+report(fs.readFileSync(ARGS_OUT, "utf8").replace(/\r\n/g, "\n") === argsFile(tools as Parameters<typeof argsFile>[0], SERVER_ONLY), "host/args.d.ts matches the tool schemas (run `npm run build`)");
+// the build leaves a CRLF checkout of args.d.ts alone when only line endings differ (git would list it as changed and
+// scripts/update.ts would refuse to update); a real change is still written
+{
+  const f = path.join(os.tmpdir(), `ae-motion-args-${process.pid}.d.ts`);
+  fs.writeFileSync(f, "a\r\nb\r\n");
+  const kept = !writeIfChanged(f, "a\nb\n") && fs.readFileSync(f, "utf8") === "a\r\nb\r\n";
+  const changed = writeIfChanged(f, "a\nc\n") && fs.readFileSync(f, "utf8") === "a\nc\n";
+  fs.rmSync(f, { force: true });
+  report(kept && changed, "the build rewrites host/args.d.ts only when its content changes, not for CRLF line endings");
+}
 const listSize = JSON.stringify(tools).length;
 console.log(`      tools/list is ${listSize} chars (no hard limit; printed so growth stays visible)`);
 // Clients read the schemas as JSON Schema 2020-12 (there is no $schema header), and the Claude API refuses a tool
