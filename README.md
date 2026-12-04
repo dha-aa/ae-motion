@@ -1,6 +1,8 @@
-# AE Motion MCP
+# AE Motion MCP: an After Effects MCP server for Claude
 
-Ask Claude to make animations in After Effects, and it makes them in your project.
+Ask Claude to make animations in After Effects, and it makes them in your project. AE Motion MCP is a free,
+open-source MCP server for Adobe After Effects: it works with Claude Code, Claude Desktop and other MCP clients, on
+macOS and Windows.
 
 https://github.com/user-attachments/assets/4734d955-5c97-4644-a387-f05d4dc0e2f6
 
