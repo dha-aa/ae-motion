@@ -1,5 +1,7 @@
 # AE Motion MCP: an After Effects MCP server for Claude
 
+[![AE Motion MCP on Glama](https://glama.ai/mcp/servers/dha-aa/ae-motion/badges/score.svg)](https://glama.ai/mcp/servers/dha-aa/ae-motion)
+
 Ask Claude to make animations in After Effects, and it makes them in your project. AE Motion MCP is a free,
 open-source MCP server for Adobe After Effects: it works with Claude Code, Claude Desktop and other MCP clients, on
 macOS and Windows.
