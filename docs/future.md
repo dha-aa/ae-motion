@@ -70,6 +70,12 @@ The UXP version ships as 3.0.0 with the stable After Effects 27.1 release (the p
 
 Done on the branch since: `host/` is modern JavaScript (ES2022, TypeScript 7 only; no `File` / `Folder` / `$`, no ES3 lint), and the docs describe the host rules (synchronous, documented UXP API only). Checked: the live tests pass 39/39 in After Effects (Beta) 27.1 on it (35 from 2.28.0 plus detect_scenes, text layout, Essential Graphics and guides, proxies and clean_project), and CI passes on Windows, Linux and macOS (`gh workflow run CI --ref uxp-migration`).
 
+### Checked in After Effects (Beta) 27.2 (2026-12-18)
+
+- The live tests pass 39/39 in After Effects (Beta) 27.2 (27.2x6), and the smoke preview is right: nothing broke from 27.1.
+- Adobe's three gaps are unchanged. The mesh material group (`ADBE3D Para Mat Parade`) is still an empty `MaterialAssignmentPropertyGroup` proxy (no `property()`, no match name), so `add_layer` still adds its note. `doSceneEditDetection(SceneEditDetectionMode.MARKERS)` on a three-shot clip returns `[]` and adds no markers. `exportAsMotionGraphicsTemplate` returns false and leaves an empty folder named like the file.
+- The stable After Effects 2027 is now 27.0.1; whether it loads third-party UXP plugins (a Window > UXP Plugins menu) is still to be checked.
+
 ### Next steps
 
 1. When After Effects 27.1 is out: install with `bash scripts/install.sh` (Adobe's installer accepts the `.ccx`), check the panel under Window > UXP Plugins connects, that everything works with "Allow Scripts to Write Files and Access Network" off, and run the live tests there. Then release 3.0.0 (bump `package.json` and `uxp/plugin/manifest.json`).
