@@ -2,7 +2,7 @@
 
 All notable changes. Versions follow [semantic versioning](https://semver.org); each release is a git tag `vX.Y.Z`, which is what the update check looks for.
 
-## Unreleased
+## 2.28.1 — 2026-12-18
 
 ### Fixed
 - The panel loads where After Effects ignores `PlayerDebugMode`. After Effects 2027 on a Windows 11 computer did, so it refused the unsigned panel ("Signature verification failed" in the CEP log, the panel never connected; issue #69). The installer now signs the panel on your computer with a self-signed certificate (Adobe's `ZXPSignCmd`, downloaded once and checked against a pinned SHA-256). If signing fails it installs the panel unsigned as before and says why; `PlayerDebugMode` is still set as the fallback for older versions. `AE_MCP_SIGN_PANEL=0` skips signing.
