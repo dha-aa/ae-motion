@@ -10,8 +10,11 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { startClient } from "./mcp-client.ts";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const SCRIPTING_KEY = "Pref_SCRIPTING_FILE_NETWORK_SECURITY";
 
-/** The prefs file of the newest After Effects version that has one (folders are named by version: "26.5"). */
+/** The prefs file of the newest After Effects version that has one (folders are named by version: "26.5"). A localized
+ *  After Effects translates the file's name ("Preferências do Adobe After Effects 27.0.txt"), so without the English
+ *  name it is the folder's .txt file that holds the scripting setting; the other .txt files there never do. */
 export function aePrefsFile(platform: string, home: string, appData?: string): string | null {
   const base = platform === "darwin" ? path.join(home, "Library", "Preferences", "Adobe", "After Effects")
     : platform === "win32" ? path.join(appData || path.join(home, "AppData", "Roaming"), "Adobe", "After Effects") : null;
@@ -19,8 +22,11 @@ export function aePrefsFile(platform: string, home: string, appData?: string): s
   const num = (v: string): number[] => v.split(".").map(Number);
   const cmp = (a: string, b: string): number => { const x = num(a), y = num(b); return (y[0] - x[0]) || ((y[1] || 0) - (x[1] || 0)); };
   for (const v of fs.readdirSync(base).filter((d) => /^\d+\.\d+$/.test(d)).sort(cmp)) {
-    const f = path.join(base, v, `Adobe After Effects ${v} Prefs.txt`);
+    const dir = path.join(base, v), f = path.join(dir, `Adobe After Effects ${v} Prefs.txt`);
     if (fs.existsSync(f)) return f;
+    const local = fs.readdirSync(dir).filter((n) => n.endsWith(".txt")).sort()
+      .map((n) => path.join(dir, n)).find((p) => fs.readFileSync(p, "utf8").includes(SCRIPTING_KEY));
+    if (local) return local;
   }
   return null;
 }

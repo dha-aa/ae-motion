@@ -44,6 +44,24 @@ await t("aePrefsFile picks the newest version that has a prefs file", () => {
   eq(aePrefsFile("linux", home), null, "no After Effects on Linux");
 });
 
+// a localized After Effects translates the prefs file's name (issue #73); the folder also holds other .txt files
+await t("aePrefsFile finds a localized prefs file by its scripting key", () => {
+  const home = path.join(tmp, "home-ptbr"), base = path.join(home, "Library", "Preferences", "Adobe", "After Effects");
+  fs.mkdirSync(path.join(base, "27.0"), { recursive: true });
+  fs.writeFileSync(path.join(base, "27.0", "Adobe After Effects 27.0 Prefs-effects.txt"), '["Effects"]\r');
+  fs.writeFileSync(path.join(base, "27.0", "Preferências do Adobe After Effects 27.0.txt"), prefsText("1"));
+  fs.writeFileSync(path.join(base, "27.0", "Preferências do Adobe After Effects 27.0-text.txt"), '["Text"]\r');
+  eq(aePrefsFile("darwin", home), path.join(base, "27.0", "Preferências do Adobe After Effects 27.0.txt"), "the file with the key");
+});
+
+await t("aePrefsFile keeps the newest English prefs file even without the key", () => {
+  const home = path.join(tmp, "home-nokey"), base = path.join(home, "Library", "Preferences", "Adobe", "After Effects");
+  writePrefs(base, "26.5", "1");
+  fs.mkdirSync(path.join(base, "27.0"));
+  fs.writeFileSync(path.join(base, "27.0", "Adobe After Effects 27.0 Prefs.txt"), '["Main Pref Section v2"]\r');
+  eq(aePrefsFile("darwin", home), path.join(base, "27.0", "Adobe After Effects 27.0 Prefs.txt"), "27.0, not 26.5's setting");
+});
+
 // a home whose newest After Effects has the setting `v`, for the script runs below
 const home = (name: string, v: string): string => {
   const h = path.join(tmp, name);
