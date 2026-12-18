@@ -134,6 +134,7 @@ All settings are environment variables on the MCP server process.
 | `EXISTS` on `render_start` | The output file exists. Pass `overwrite: true` or choose another path. |
 | `UNSUPPORTED` on `preview_frame` | Your After Effects version has no `saveFrameToPng`. Update After Effects. |
 | `AE_ERROR` with a hint "At ... host.js:N" | N is a line of the plugin's `host.js`; the `// ---- host/<file> ----` banners there show which source file it came from. Please open an issue. |
+| Update fails with `Local changes in host/args.d.ts` (Windows) | Only line endings differ: builds before the fix rewrote this generated file with LF over git's CRLF checkout. Run `git checkout -- host/args.d.ts` in the ae-motion folder, then update again. |
 | `Unknown file extension ".ts"` during install or `npm test` | Your Node.js is older than 22.18, which cannot run `.ts` files directly. Update Node.js (`node --version` to check). |
 | Changes to the server don't show up | Run `npm run build`, then restart the MCP server from your client. Changes under `host/` or `uxp/` also need the installer re-run and After Effects restarted (while developing, the UXP Developer Tool's Load & Watch reloads them: [docs/development.md](development.md)). |
 

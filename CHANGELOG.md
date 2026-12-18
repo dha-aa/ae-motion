@@ -28,6 +28,7 @@ Moves ae-motion from Adobe's CEP to UXP (a major version: After Effects 2027 / 2
 
 ### Fixed
 - `set_text` `left_indent` / `right_indent` were silently ignored (After Effects calls them startIndent / endIndent); they now apply.
+- The Update button works on Windows after an install. The build rewrote `host/args.d.ts` with LF line endings over the CRLF checkout, so git listed it as changed and the update refused to run ("Local changes in host/args.d.ts"). The build now leaves the file alone unless its content changed. An install already stuck on this needs `git checkout -- host/args.d.ts` once in the ae-motion folder.
 
 ### Known gaps
 - Exporting a `.mogrt` file: After Effects (Beta) 27.1's scripting can't (the export fails), so `essential_graphics` sets the template up and the export stays in the Essential Graphics panel.
