@@ -6,6 +6,9 @@
 //
 //   status                     is the AE panel reachable? (reads the bridge file, GET /health)
 //   list                       tool names (+ resources, prompts)
+//   describe <tool>            one tool's description and arguments, as the model gets them
+//   seen [client]              what a client gets at connect time: the server instructions and the tools listed
+//                              (default claude-code; try "claude-ai" for the core-only list other clients get)
 //   call <tool> [json]         call one tool; prints the JSON result; images -> $SHOTS/<tool>-<ts>.png
 //   script <file|->            run many calls in ONE server session; each line: {"tool": "...", "args": {...}}
 //                              "$N.path.to.field" strings in args are replaced with values from result N (0-based)
@@ -17,7 +20,7 @@
 //                              no installer re-run or panel reopen needed for host/ changes
 //   smoke                      end-to-end: comp -> shapes -> eased keys -> preview PNG -> delete comp (leaves nothing behind)
 //
-//   --fake       start a fake panel (echoes {fake, cmd, args}) instead of talking to After Effects
+//   --fake       start a fake panel (echoes {fake, cmd, args, id}; previews are a blank PNG) instead of After Effects
 //   --allow-jsx  set AE_MCP_ALLOW_JSX=1 for the spawned server (enables run_jsx)
 //
 // Env: SHOTS (default /tmp/ae-motion-shots), AE_MCP_BRIDGE_FILE (default ~/.ae-motion-mcp/bridge.json).
@@ -27,11 +30,12 @@ import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import type { AddressInfo } from "node:net";
+import { PNG } from "pngjs";
 import type { CallToolResult } from "@modelcontextprotocol/server";
 
 type Json = Record<string, any>; // free-form tool args and results
 type Rpc = { id?: number; result?: any; error?: unknown };
-type Server = { ready: Promise<void>; request: (method: string, params?: Json) => Promise<any>; close: () => void };
+type Server = { ready: Promise<any>; request: (method: string, params?: Json) => Promise<any>; close: () => void };
 
 const ROOT = process.cwd();
 const SERVER = path.join(ROOT, "dist", "index.js");
@@ -53,6 +57,7 @@ let bridgeFile = process.env.AE_MCP_BRIDGE_FILE || path.join(os.homedir(), ".ae-
 async function startFakeBridge() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ae-motion-fake-"));
   const token = "fake-token";
+  let nextId = 1; // every reply has an id, so "$N.id" references in scripts and smoke resolve
   fakeServer = http.createServer((req, res) => {
     let body = "";
     req.on("data", (c) => (body += c));
@@ -61,9 +66,9 @@ async function startFakeBridge() {
       if (req.headers["x-ae-token"] !== token) { res.statusCode = 401; return res.end("{}"); }
       if (req.method === "GET") return res.end(JSON.stringify({ ok: true, result: { panel: "fake" } }));
       const { cmd, args } = JSON.parse(body);
-      // a fake PNG so preview_frame completes
-      if (cmd === "preview_frame" && args.output_path) fs.writeFileSync(args.output_path, Buffer.from("89504e470d0a1a0a", "hex"));
-      res.end(JSON.stringify({ ok: true, result: { fake: true, cmd, args } }));
+      // a whole PNG: the server waits for the file's IEND chunk
+      if (cmd === "preview_frame" && args.output_path) fs.writeFileSync(args.output_path, PNG.sync.write(new PNG({ width: 64, height: 36 })));
+      res.end(JSON.stringify({ ok: true, result: { fake: true, cmd, args, id: nextId++ } }));
     });
   });
   await new Promise<void>((r) => fakeServer!.listen(0, "127.0.0.1", () => r()));
@@ -87,9 +92,11 @@ async function rawBridge(command: string, args: Json = {}, timeoutMs = 60000): P
 }
 
 // ---------- MCP client over stdio ----------
-function startServer(): Server {
+function startServer(client = "ae-motion-driver", toolsets: string | null = "all"): Server {
   if (!fs.existsSync(SERVER)) die(`${SERVER} not found: run \`npm run build\` from the repo root first`);
-  const env: NodeJS.ProcessEnv = { AE_MCP_TOOLSETS: "all", ...process.env, AE_MCP_BRIDGE_FILE: bridgeFile };
+  const env: NodeJS.ProcessEnv = { ...process.env, AE_MCP_BRIDGE_FILE: bridgeFile };
+  // pinned here, not inherited: a value exported in the shell would change what list, describe and seen show
+  if (toolsets) env.AE_MCP_TOOLSETS = toolsets; else delete env.AE_MCP_TOOLSETS;
   if (ALLOW_JSX) env.AE_MCP_ALLOW_JSX = "1";
   const p = spawn(process.execPath, [SERVER], { env, stdio: ["pipe", "pipe", "inherit"] });
   let buf = "", nextId = 1;
@@ -110,8 +117,8 @@ function startServer(): Server {
     waiters.set(id, (m) => { clearTimeout(t); m.error ? reject(new Error(JSON.stringify(m.error))) : resolve(m.result); });
     p.stdin.write(JSON.stringify({ jsonrpc: "2.0", id, method, params }) + "\n");
   });
-  const ready = request("initialize", { protocolVersion: "2024-11-05", capabilities: {}, clientInfo: { name: "ae-motion-driver", version: "1" } })
-    .then(() => { p.stdin.write(JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }) + "\n"); });
+  const ready = request("initialize", { protocolVersion: "2024-11-05", capabilities: {}, clientInfo: { name: client, version: "1" } })
+    .then((init) => { p.stdin.write(JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }) + "\n"); return init; });
   const close = () => { p.stdin.end(); setTimeout(() => p.kill(), 2000).unref(); };
   return { ready, request, close };
 }
@@ -204,6 +211,26 @@ switch (cmd) {
     srv.close();
     break;
   }
+  case "describe": {
+    if (!rest[0]) die("usage: describe <tool>");
+    const srv = startServer();
+    await srv.ready;
+    const tool = (await srv.request("tools/list")).tools.find((t: { name: string }) => t.name === rest[0]);
+    srv.close();
+    if (!tool) die(`No tool named ${rest[0]} (see: list)`);
+    print({ name: tool.name, description: tool.description, annotations: tool.annotations, inputSchema: tool.inputSchema });
+    break;
+  }
+  case "seen": {
+    const srv = startServer(rest[0] || "claude-code", null); // no AE_MCP_TOOLSETS: the server picks by client name
+    const { instructions } = await srv.ready as { instructions: string };
+    const tools = (await srv.request("tools/list")).tools;
+    srv.close();
+    print(instructions);
+    print(`\n--- instructions: ${instructions.length} characters (Claude Code shows the first 4096) | tools listed: ${tools.length}, ${JSON.stringify(tools).length} characters`);
+    print(tools.map((t: { name: string }) => t.name).join(" "));
+    break;
+  }
   case "call": {
     const [tool, json] = rest;
     if (!tool) die("usage: call <tool> [json-args]");
@@ -266,7 +293,7 @@ switch (cmd) {
     break;
   }
   default:
-    die("usage: driver.ts [--fake] [--allow-jsx] status | list | call <tool> [json] | script <file|-> | bridge <cmd> [json] | reload-host | smoke");
+    die("usage: driver.ts [--fake] [--allow-jsx] status | list | describe <tool> | seen [client] | call <tool> [json] | script <file|-> | bridge <cmd> [json] | reload-host | smoke");
 }
 
 (fakeServer as http.Server | null)?.close(); // assigned inside startFakeBridge, which narrowing cannot see

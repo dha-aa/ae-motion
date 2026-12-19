@@ -2,6 +2,11 @@
 
 All notable changes. Versions follow [semantic versioning](https://semver.org); each release is a git tag `vX.Y.Z`, which is what the update check looks for.
 
+## Unreleased
+
+### Changed
+- Claude works with you the same way in every project: it renders only when you ask, reads the comp again after you edit by hand and keeps your changes, changes only what you asked for (undo means exactly the earlier version), and studies a reference in full before comparing its frames with yours. The `guide` tool's `workflow` topic has the rules; the first three are also in the server instructions and the render rule in `render_start`'s description, because the guide alone was not enough: people still had to say "don't render yet".
+
 ## 2.28.1 — 2026-12-18
 
 ### Fixed

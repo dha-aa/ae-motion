@@ -18,7 +18,7 @@ type Json = Record<string, any>; // tool payloads and forwarded args are free-fo
 if (process.platform === "win32") { console.log("SKIP  render tests (need bash)"); process.exit(0); }
 const DIR = fs.mkdtempSync(path.join(os.tmpdir(), "ae-motion-render-"));
 const SERVER = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "dist", "index.js");
-const { DESIGN_RULES, RUN_JSX_RULE } = await import(new URL("../dist/prompts.js", import.meta.url).href) as { DESIGN_RULES: string; RUN_JSX_RULE: string };
+const { DESIGN_RULES, RUN_JSX_RULE, USER_RULES } = await import(new URL("../dist/prompts.js", import.meta.url).href) as { DESIGN_RULES: string; RUN_JSX_RULE: string; USER_RULES: string };
 const TOKEN = "testtoken";
 let prepareOk = true;
 let prepareFps: number | undefined; // set: prepare_render reports a frame rate (and 240 frames), so the server passes a range
@@ -714,6 +714,12 @@ const results: [name: string, pass: boolean, detail?: string][] = [];
   const twice = rules.filter((l) => ccShown.includes(l) && ccGuide.includes(l));
   const ccFull: string = (ccInit.result as Json | undefined)?.instructions ?? "";
   results.push(["I: the server instructions fit in Claude Code's 4096-character cut", ccFull.length <= 4096 && ccFull.includes(RUN_JSX_RULE), String(ccFull.length)]);
+  // slimSchema drops additionalProperties: false from nested objects because the instructions say it
+  results.push(["I: the instructions say unknown keys are rejected (nested schemas no longer do)", ccShown.includes("Unknown keys are rejected")]);
+  // how to work with the person: in the instructions every client gets, in the guide, and on the render tool itself
+  const guideTool = textOf(await cc.call("tools/call", { name: "guide", arguments: { topics: ["workflow"] } }));
+  const renderTool: string = (((await cc.call("tools/list", {})).result as Json | undefined)?.tools ?? []).find((t: Json) => t.name === "render_start")?.description ?? "";
+  results.push(["I: the working-with-the-user rules are in the instructions (inside the cut), the guide and render_start", ccShown.includes(USER_RULES) && /^Only when the user asks/.test(renderTool) && ["Render only when the user asks", "After the user edits by hand", "Change only what was asked", "Undo means exactly the earlier version", "Given a reference"].every((r) => guideTool.includes(r) && fullGuide.includes(r)), renderTool.slice(0, 60)]);
   results.push(["I: Claude Code's guide keeps every rule its cut instructions miss, and none they show", lost.length === 0 && twice.length === 0 && !/Time is in seconds/.test(ccGuide) && /Build loop/.test(ccGuide) && /one undo step/.test(ccGuide) && ccGuide.length < fullGuide.length, `lost ${lost.length}, twice ${twice.length}, ${ccGuide.length} vs ${fullGuide.length}`]);
 
   // advertised schemas use the short equivalent forms (one type list, no type beside a const)
