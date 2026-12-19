@@ -12,7 +12,14 @@
 
 /** Shared with the server instructions: run_jsx is the lowest-priority tool. */
 export const RUN_JSX_RULE =
-  "run_jsx is a last resort, only for what no tool covers: list_properties / add_property / set_property reach almost any property.";
+  "run_jsx is a last resort for what no tool covers: list_properties / add_property / set_property reach almost any property.";
+
+/**
+ * How to work with the person, in the server instructions, so a model that skips the guide still has it; the guide's
+ * workflow topic says more. Written from what people had to repeat across many editing sessions.
+ */
+export const USER_RULES =
+  "Render only when the user asks. Change only what was asked. After the user edits by hand, read the comp again and keep their edits.";
 
 /**
  * How to make it look professional: the rules a senior motion designer and video editor work by, in the server
@@ -21,19 +28,19 @@ export const RUN_JSX_RULE =
  * amateur in review: empty openings, frozen holds, undersized type, template-like boxes, hard-edged glows, changed copy.
  */
 export const DESIGN_RULES = [
-  "Work like a senior motion designer and video editor. S = the comp's short side (1080 for 1920x1080, 1080x1920, 1080x1080):",
+  "Work like a senior motion designer and video editor. S = the comp's short side (1080 for 1920x1080 and 1080x1920):",
   "- Format: 16:9 for screens and YouTube, 9:16 for Reels/TikTok/Shorts, square or 4:5 for feeds. Vertical: stack top to bottom, main content in the middle 60% of the height, no text in the top 10%, bottom 20% (app UI) or 5% at the sides. Elsewhere text stays in the 5% title-safe margin.",
   "- Copy exactly as given (words, case, punctuation); no all caps unless asked.",
   "- Type: headlines 10-18% of S, bold or semibold; supporting lines at least half the headline and 3.3% of S; lower-third names 5.5-6.7% of S, titles 3-3.7%; captions 4.5-6%. Wide tracking only on small labels.",
-  "- Layout: one focal point; centre the whole group's visual weight; groups span 40-70% of the width (85% in vertical); align to shared edges or centres.",
+  "- Layout: one focal point; centre the group's visual weight; groups span 40-70% of the width (85% in vertical); align to shared edges or centres.",
   "- Timing: something moves within 0.2 s; entrances 0.4-0.7 s, decelerating (snappy or spring), staggered 0.05-0.12 s; build done by about 40% of a short piece; exits accelerate and run 0.3-0.45 s.",
   "- Holds never freeze: a slow push (3-6% over the hold) on the main element or a parent null, or drift.",
   "- Polish: backgrounds with depth (gradient, vignette, soft glow; not flat black or white unless asked); soft-edged glows and shadows (blur or a layer style, never a hard box); one accent colour, sparingly; shapes draw on (trim paths) or grow from an edge rather than fade; consistent corner radii.",
-  "- Footage: cut on action or the beat (beat_markers, align_to_markers); shots at least about 1.5 s, longer with text; vary lengths; open strong (social: a hook in 1-2 s); trim dead air (split_layer, delete_range ripple); b-roll over jump cuts; mostly hard cuts, transitions only where the scene changes. Fill the frame unless letterboxing is asked; scale footage at most about 120%; for vertical, scale landscape to fill the height with the subject centred.",
-  "- Text over video: a soft shadow, outline or translucent box on busy footage; social captions 1-2 short lines timed to the speech, high contrast, in the safe area.",
-  "- Sound: dialogue first; duck_music under voice-over; effects 6-12 dB below the music (add_sfx); social delivery about -14 LUFS (render_start deliver).",
+  "- Footage: cut on action or the beat (beat_markers, align_to_markers); shots at least ~1.5 s, longer with text; vary lengths; open strong (social: a hook in 1-2 s); trim dead air (split_layer, delete_range ripple); b-roll over jump cuts; mostly hard cuts, transitions only where the scene changes. Fill the frame unless letterboxing is asked; scale footage at most ~120%; for vertical, landscape fills the height with the subject centred.",
+  "- Text over video: a soft shadow, outline or translucent box on busy footage; social captions 1-2 short lines timed to the speech, high contrast.",
+  "- Sound: dialogue first; duck_music under voice-over; effects 6-12 dB below the music (add_sfx); social delivery about -14 LUFS.",
   "- Counting animations only for plain numbers (not 24/7).",
-  "- Before finishing: run review_motion and fix every warning, then preview_frame at 6-9 times: readability, margins, contrast, framing, nothing frozen or clipped.",
+  "- Before finishing: run review_motion, fix every warning, then preview_frame at 6-9 times: readability, margins, contrast, framing, nothing frozen or clipped.",
 ].join("\n");
 
 /** Every tool, by area, with what it is for (and what it is not for, where tools are easy to mix up). */
@@ -157,8 +164,13 @@ const HOWTO = {
     "  review_motion {\"comp_id\":1}",
     "4. preview_frame with several times in one call (one tiled image):",
     "  preview_frame {\"comp_id\":1,\"time\":[0.5,1.5,3,6]}",
-    "5. Adjust, review again, save. Render only when the user asks, then poll render_status, waiting its poll_after_s between polls:",
+    "5. Adjust, review again, save and show the frames. When the user asks for a render, start it and poll render_status, waiting its poll_after_s between polls:",
     "  render_start {\"comp_id\":1,\"output_path\":\"/absolute/path/promo.mp4\",\"deliver\":true}",
+    "With the user:",
+    "- Render only when the user asks; until then preview_frame shows the work.",
+    "- After the user edits by hand, read the comp again (get_comp, and get_keyframes where animation changed), keep their changes and adjust only what depends on them.",
+    "- Change only what was asked: a new colour keeps the font, position and timing. Undo means exactly the earlier version: read the values before changing them, and put those back.",
+    "- Given a reference, study all of it first (cuts, moves, type, colour, sound), then compare its frames with yours side by side. A reference video can go in a comp of its own: preview_frame it at several times, then your comp at the matching times.",
     "Rules:",
     "- Results already show the outcome (keys as set, values read back, fields changed): do not re-read to confirm.",
     "- Unknown argument keys are rejected. An error is {error: {code, message, hint}}: do what the hint says instead of sending the same call again.",
@@ -167,7 +179,7 @@ const HOWTO = {
     "  batch {\"defaults\":{\"add_layer\":{\"comp_id\":1,\"kind\":\"text\",\"options\":{\"text_style\":{\"size\":54,\"color\":[1,1,1]}}}},\"steps\":[{\"tool\":\"add_layer\",\"args\":{\"options\":{\"text\":\"First line\",\"in\":0,\"out\":2}}},{\"tool\":\"add_layer\",\"args\":{\"options\":{\"text\":\"Second line\",\"in\":2,\"out\":4}}}]}",
     "- Text that starts with $ and a number is written \"$$\" in a batch (\"$$99\").",
     "- Big projects: get_comp with name, kind or at, and page with limit / offset.",
-    "- save_project snapshot: true keeps a numbered copy to go back to with open_project.",
+    "- save_project snapshot: true saves the project over its own file (it must have been saved once), then keeps a numbered copy to go back to with open_project.",
     "- Hidden tool groups (clients other than Claude Code): a batch step that names one of their tools shows its group, or call load_tools.",
   ],
   motion: [
@@ -310,7 +322,7 @@ export type Topic = (typeof TOPICS)[number];
 
 /** What each topic covers, for the tools map's header. */
 const ABOUT: Record<Exclude<Topic, "tools">, string> = {
-  workflow: "build loop, batch, review, render",
+  workflow: "build loop, working with the user, batch, review, render",
   design: "the design rules",
   motion: "animation tools",
   text: "type",

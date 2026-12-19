@@ -12,6 +12,7 @@ Moves ae-motion from Adobe's CEP to UXP (a major version: After Effects 2027 / 2
 - **The connection runs the other way:** a UXP plugin can't accept connections, so the MCP server listens (on `127.0.0.1`, ports 47700-47719) and the plugin connects to every server running (Claude Code and Claude Desktop at once). The token is never sent: both sides prove they hold it, so another program can neither drive After Effects through the plugin nor pose as it.
 - `run_jsx` runs JavaScript against the UXP API (`app`, the classes and the enums are in scope), not ExtendScript.
 - The panel's Update button asks a connected MCP server to run the update (a UXP plugin can't start programs); afterwards, restart After Effects and your AI client.
+- Claude works with you the same way in every project: it renders only when you ask, reads the comp again after you edit by hand and keeps your changes, changes only what you asked for (undo means exactly the earlier version), and studies a reference in full before comparing its frames with yours. The `guide` tool's `workflow` topic has the rules; the first three are also in the server instructions and the render rule in `render_start`'s description, because the guide alone was not enough: people still had to say "don't render yet".
 
 ### Added
 - A `TIMEOUT` says exactly whether the command had started: the plugin reports it, and drops a command that timed out while waiting. A disconnect during a call is `BRIDGE_DOWN` and says the same.
@@ -28,11 +29,20 @@ Moves ae-motion from Adobe's CEP to UXP (a major version: After Effects 2027 / 2
 
 ### Fixed
 - `set_text` `left_indent` / `right_indent` were silently ignored (After Effects calls them startIndent / endIndent); they now apply.
-- The Update button works on Windows after an install. The build rewrote `host/args.d.ts` with LF line endings over the CRLF checkout, so git listed it as changed and the update refused to run ("Local changes in host/args.d.ts"). The build now leaves the file alone unless its content changed. An install already stuck on this needs `git checkout -- host/args.d.ts` once in the ae-motion folder.
 
 ### Known gaps
 - Exporting a `.mogrt` file: After Effects (Beta) 27.1's scripting can't (the export fails), so `essential_graphics` sets the template up and the export stays in the Essential Graphics panel.
 - Mesh layers (`add_layer` `kind: mesh`): the colour and material can't be set, because After Effects (Beta) 27.1's UXP API can't reach the mesh material. The mesh is still made, and the result has a `note` saying so.
+
+## 2.28.1 — 2026-12-18
+
+### Fixed
+- The panel loads where After Effects ignores `PlayerDebugMode`. After Effects 2027 on a Windows 11 computer did, so it refused the unsigned panel ("Signature verification failed" in the CEP log, the panel never connected; issue #69). The installer now signs the panel on your computer with a self-signed certificate (Adobe's `ZXPSignCmd`, downloaded once and checked against a pinned SHA-256). If signing fails it installs the panel unsigned as before and says why; `PlayerDebugMode` is still set as the fallback for older versions. `AE_MCP_SIGN_PANEL=0` skips signing.
+- The panel's Update button works on Windows after an install. The build rewrote `host/args.d.ts` with LF line endings over the CRLF checkout, so git listed it as changed and the update refused to run ("Local changes in host/args.d.ts"). The build now leaves the file alone unless its content changed. An install already stuck on this needs `git checkout -- host/args.d.ts` once in the ae-motion folder.
+- `node scripts/check.ts --ae` reads the scripting setting on a localized After Effects. It looked only for the English prefs file name, so on a Portuguese (pt-BR) install, where the file is `Preferências do Adobe After Effects 27.0.txt`, it always said the setting was "not set yet" and exited 1, though the panel connected (issue #73). Without the English file it now uses the prefs file that holds the setting, in any language.
+
+### Changed
+- `install.json` (for the panel's Update button) is written to `~/.ae-motion-mcp/`, next to the bridge file, instead of into the panel folder, because a file changed after signing breaks the signature. Panels from earlier installs still find it in the old place until their next update.
 
 ## 2.28.0 — 2026-12-02
 

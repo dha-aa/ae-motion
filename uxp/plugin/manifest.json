@@ -2,7 +2,7 @@
   "manifestVersion": 5,
   "id": "com.aemotion.mcp",
   "name": "AE Motion MCP",
-  "version": "2.28.0",
+  "version": "2.28.1",
   "main": "index.html",
   "host": {
     "app": "aftereffects",
