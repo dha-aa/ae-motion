@@ -41,8 +41,8 @@ function dispatch(s: string): string {
     if (e && e.aem) out = { ok: false, error: { code: e.code, message: e.message, hint: e.hint } };
     else {
       msg = String(e && e.message ? e.message : e);
-      // a mistake in our own code (not After Effects refusing something) keeps its line: it is for a bug report
-      out = { ok: false, error: { code: "AE_ERROR", message: msg, hint: /^After Effects error/.test(msg) ? aeHint(msg) : "ExtendScript line " + (e && e.line ? e.line : "?") + " of panel/host/host.jsx" } };
+      // a mistake in our own code (not After Effects refusing something: "After Effects error" or "After Effects (Beta) error") keeps its line: it is for a bug report
+      out = { ok: false, error: { code: "AE_ERROR", message: msg, hint: /^After Effects/.test(msg) ? aeHint(msg) : "ExtendScript line " + (e && e.line ? e.line : "?") + " of panel/host/host.jsx" } };
     }
   }
   return JSON.stringify(out);
