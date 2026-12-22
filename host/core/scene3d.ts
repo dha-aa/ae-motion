@@ -37,7 +37,7 @@ function camOpt(l: Layer, match: string): Prop { return l.property("ADBE Camera 
 function isTwoNode(l: Layer): boolean { return l.autoOrient === AutoOrientType.CAMERA_OR_POINT_OF_INTEREST; }
 function needTwoNode(l: Layer): void { if (!isTwoNode(l)) fail("BAD_ARGS", "This camera is one-node (it has no point of interest)", "Call set_camera with two_node: true first"); }
 // Layer names are embedded in expressions inside double quotes.
-function cleanName(n: string): string { if (String(n).indexOf('"') !== -1) fail("BAD_ARGS", "Layer names used by rigs and look-at cannot contain double quotes: " + n, "Rename the layer with set_layer name"); return n; }
+function cleanName(n: string): string { if (String(n).indexOf('"') !== -1) fail("BAD_ARGS", "Layer names used by rigs and look-at cannot contain double quotes"); return n; }
 
 // Where to put keyframes for a camera's position or point of interest: the property itself, or the rig control that drives it.
 function keyTarget(l: Layer, match: string, label: string): Prop {
@@ -82,23 +82,17 @@ function scaleN(a: number[], dims: number): number[] { return dims === 2 ? [a[0]
 
 // Apply position / point_of_interest (or anchor) / scale / orientation / rotation from args a, statically or at time t.
 function applyXform(l: Layer, a: XformArgs, t?: number | null): void {
-  var sets = xformSets(l, a), i;
-  for (i = 0; i < sets.length; i++) setAt(sets[i].p, sets[i].v, t);
-}
-// What applyXform sets, without setting it.
-function xformSets(l: Layer, a: XformArgs): PropSet[] {
-  var out: PropSet[] = [], r = a.rotation, dims = (l instanceof CameraLayer || l instanceof LightLayer || (l as AVLayer).threeDLayer) ? 3 : 2;
-  if (has(a, "position")) out.push({ p: xformProp(l, "ADBE Position"), v: vN(a.position!, dims) });
-  if (has(a, "point_of_interest")) out.push({ p: xformProp(l, "ADBE Anchor Point"), v: vN(a.point_of_interest!, dims) });
-  else if (has(a, "anchor")) out.push({ p: xformProp(l, "ADBE Anchor Point"), v: vN(a.anchor!, dims) });
-  if (has(a, "scale")) out.push({ p: xformProp(l, "ADBE Scale"), v: scaleN(a.scale!, dims) });
-  if (has(a, "orientation")) out.push({ p: xformProp(l, "ADBE Orientation"), v: v3(a.orientation!) });
+  var r = a.rotation, dims = (l instanceof CameraLayer || l instanceof LightLayer || (l as AVLayer).threeDLayer) ? 3 : 2;
+  if (has(a, "position")) setAt(xformProp(l, "ADBE Position"), vN(a.position!, dims), t);
+  if (has(a, "point_of_interest")) setAt(xformProp(l, "ADBE Anchor Point"), vN(a.point_of_interest!, dims), t);
+  else if (has(a, "anchor")) setAt(xformProp(l, "ADBE Anchor Point"), vN(a.anchor!, dims), t);
+  if (has(a, "scale")) setAt(xformProp(l, "ADBE Scale"), scaleN(a.scale!, dims), t);
+  if (has(a, "orientation")) setAt(xformProp(l, "ADBE Orientation"), v3(a.orientation!), t);
   if (r) {
-    if (has(r, "x")) out.push({ p: xformProp(l, "ADBE Rotate X"), v: r.x });
-    if (has(r, "y")) out.push({ p: xformProp(l, "ADBE Rotate Y"), v: r.y });
-    if (has(r, "z")) out.push({ p: xformProp(l, "ADBE Rotate Z"), v: r.z });
+    if (has(r, "x")) setAt(xformProp(l, "ADBE Rotate X"), r.x, t);
+    if (has(r, "y")) setAt(xformProp(l, "ADBE Rotate Y"), r.y, t);
+    if (has(r, "z")) setAt(xformProp(l, "ADBE Rotate Z"), r.z, t);
   }
-  return out;
 }
 
 function xformInfo(l: Layer, t: number): Obj {
@@ -128,9 +122,9 @@ function axisDistance(l: Layer, other: Layer, t: number): number {
 }
 
 // Lens maths assumes a 36 mm film width: zoom px = focal length x comp width / 36.
-function camInfo(l: CameraLayer, t: number, withIris?: boolean): Obj {
-  var comp = l.containingComp, W = comp.width, H = comp.height, z = camOpt(l, "ADBE Camera Zoom").valueAtTime(t, false), o: Obj = {}, k: any, iris: Obj = {}, i: string;
-  o.layer = layerRef(l);
+function camInfo(l: CameraLayer, t: number): Obj {
+  var comp = l.containingComp, W = comp.width, H = comp.height, z = camOpt(l, "ADBE Camera Zoom").valueAtTime(t, false), o: Obj = {}, k: any, iris: Obj = {};
+  o.layer = layerInfo(l as unknown as AVLayer);
   o.two_node = isTwoNode(l);
   o.zoom = z;
   o.focal_length_mm = z * 36 / W;
@@ -143,41 +137,31 @@ function camInfo(l: CameraLayer, t: number, withIris?: boolean): Obj {
   for (k in IRIS) {
     if (IRIS.hasOwnProperty(k)) iris[k] = safe(function () { return camOpt(l, IRIS[k]).valueAtTime(t, false); });
   }
-  if (withIris || o.depth_of_field) o.iris = iris; // it only shapes the blur of depth of field
+  o.iris = iris;
   k = xformInfo(l, t);
   o.position = k.position; o.point_of_interest = k.point_of_interest; o.orientation = k.orientation; o.rotation = k.rotation;
-  // only what something drives: a property not named here is static
-  k = {
+  o.driven_by = {
     position: driveOf(tp(l, "ADBE Position")), point_of_interest: driveOf(tp(l, "ADBE Anchor Point")), roll: driveOf(tp(l, "ADBE Rotate Z")),
     zoom: driveOf(camOpt(l, "ADBE Camera Zoom")), focus_distance: driveOf(camOpt(l, "ADBE Camera Focus Distance"))
   };
-  for (i in k) { if (k.hasOwnProperty(i) && k[i] !== "static") { if (!o.driven_by) o.driven_by = {}; o.driven_by[i] = k[i]; } }
   return o;
 }
 
 function lightInfo(l: LightLayer, t: number): Obj {
   var g = l.property("ADBE Light Options Group"), o: Obj = {}, k: any, name = "unknown", ft = safe(function () { return g.property("ADBE Light Falloff Type").valueAtTime(t, false); });
   for (k in LIGHTTYPES) { if (LIGHTTYPES.hasOwnProperty(k) && (LightType as any)[LIGHTTYPES[k]] === l.lightType) name = k; }
-  o.layer = layerRef(l);
+  o.layer = layerInfo(l as unknown as AVLayer);
   o.light_type = name;
   o.intensity = safe(function () { return g.property("ADBE Light Intensity").valueAtTime(t, false); });
-  o.color = safe(function () { return copyArr(g.property("ADBE Light Color").valueAtTime(t, false)).slice(0, 3); });
-  // what this light has: a cone on spots, a falloff's distances with a falloff, a shadow's look with shadows on
-  if (l.lightType === LightType.SPOT) {
-    o.cone_angle = safe(function () { return g.property("ADBE Light Cone Angle").valueAtTime(t, false); });
-    o.cone_feather = safe(function () { return g.property("ADBE Light Cone Feather 2").valueAtTime(t, false); });
-  }
-  if (l.lightType === LightType.AMBIENT) return o; // it lights everything alike, from nowhere
+  o.color = safe(function () { return copyArr(g.property("ADBE Light Color").valueAtTime(t, false)); });
+  o.cone_angle = safe(function () { return g.property("ADBE Light Cone Angle").valueAtTime(t, false); });
+  o.cone_feather = safe(function () { return g.property("ADBE Light Cone Feather 2").valueAtTime(t, false); });
   o.falloff = ft === 3 ? "inverse_square_clamped" : (ft === 2 ? "smooth" : "none");
-  if (o.falloff !== "none") {
-    o.falloff_radius = safe(function () { return g.property("ADBE Light Falloff Start").valueAtTime(t, false); });
-    o.falloff_distance = safe(function () { return g.property("ADBE Light Falloff Distance").valueAtTime(t, false); });
-  }
+  o.falloff_radius = safe(function () { return g.property("ADBE Light Falloff Start").valueAtTime(t, false); });
+  o.falloff_distance = safe(function () { return g.property("ADBE Light Falloff Distance").valueAtTime(t, false); });
   o.casts_shadows = safe(function () { return g.property("ADBE Casts Shadows").valueAtTime(t, false) ? true : false; });
-  if (o.casts_shadows) {
-    o.shadow_darkness = safe(function () { return g.property("ADBE Light Shadow Darkness").valueAtTime(t, false); });
-    o.shadow_diffusion = safe(function () { return g.property("ADBE Light Shadow Diffusion").valueAtTime(t, false); });
-  }
+  o.shadow_darkness = safe(function () { return g.property("ADBE Light Shadow Darkness").valueAtTime(t, false); });
+  o.shadow_diffusion = safe(function () { return g.property("ADBE Light Shadow Diffusion").valueAtTime(t, false); });
   k = xformInfo(l, t);
   o.position = k.position; o.point_of_interest = k.point_of_interest; o.orientation = k.orientation; o.rotation = k.rotation;
   return o;

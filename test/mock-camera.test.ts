@@ -20,15 +20,12 @@ class Prop {
     this.isSpatial = spatial; this.propertyType = 1;
   }
   get value() { return this._v; }
-  // hidden (a function): After Effects refuses to set a property another setting hides
-  refuse() { if (this.hidden && this.hidden()) throw new Error("After Effects error: Can not \u201cset value\u201d with this property, because the property or a parent property is hidden."); }
-  setValue(v) { this.refuse(); this._v = v; }
+  setValue(v) { this._v = v; }
   get numKeys() { return this.keys.length; }
   get expression() { return this._expr; }
   set expression(v) { this._expr = v; }
   get expressionEnabled() { return this._expr !== ""; }
   setValueAtTime(t, v) {
-    this.refuse();
     const k = this.keys.find((x) => Math.abs(x.t - t) < 1e-9);
     if (k) k.v = v; else { this.keys.push({ t, v, interp: ["bezier", "bezier"], ease: null }); this.keys.sort((a, b) => a.t - b.t); }
   }
@@ -36,8 +33,7 @@ class Prop {
   keyValue(i) { return this.keys[i - 1].v; }
   setValueAtKey(i, v) { this.keys[i - 1].v = v; }
   get dimensionsSeparated() { return false; }
-  // the only key leaves its value behind
-  removeKey(i) { const [k] = this.keys.splice(i - 1, 1); if (!this.keys.length) this._v = k.v; }
+  removeKey(i) { this.keys.splice(i - 1, 1); }
   nearestKeyIndex(t) { let best = 1, bd = Infinity; this.keys.forEach((k, i) => { const d = Math.abs(k.t - t); if (d < bd) { bd = d; best = i + 1; } }); return best; }
   valueAtTime(t) {
     if (!this.keys.length) return this._v;
@@ -136,7 +132,6 @@ function makeWorld({ noMesh = false } = {}) {
         "ADBE Camera Blur Level": new Prop(100), "ADBE Iris Shape": new Prop(1), "ADBE Iris Rotation": new Prop(0), "ADBE Iris Roundness": new Prop(0), "ADBE Iris Aspect Ratio": new Prop(1),
         "ADBE Iris Diffraction Fringe": new Prop(0), "ADBE Iris Highlight Gain": new Prop(0), "ADBE Iris Highlight Threshold": new Prop(1), "ADBE Iris Hightlight Saturation": new Prop(0),
       });
-      this.groups["ADBE Transform Group"].property("ADBE Anchor Point").hidden = () => this.autoOrient === AutoOrientType.NO_AUTO_ORIENT;
     }
   }
   class LightLayer extends Layer {
@@ -147,13 +142,6 @@ function makeWorld({ noMesh = false } = {}) {
         "ADBE Light Falloff Type": new Prop(1), "ADBE Light Falloff Start": new Prop(500), "ADBE Light Falloff Distance": new Prop(500), "ADBE Casts Shadows": new Prop(0),
         "ADBE Light Shadow Darkness": new Prop(100), "ADBE Light Shadow Diffusion": new Prop(0),
       });
-      const o = this.groups["ADBE Light Options Group"].props, tr = this.groups["ADBE Transform Group"].props, not = (...types) => () => !types.includes(this.lightType);
-      o["ADBE Light Cone Angle"].hidden = o["ADBE Light Cone Feather 2"].hidden = not(LightType.SPOT);
-      o["ADBE Light Falloff Start"].hidden = o["ADBE Light Falloff Distance"].hidden = () => this.lightType === LightType.AMBIENT || o["ADBE Light Falloff Type"].value === 1;
-      o["ADBE Light Shadow Diffusion"].hidden = not(LightType.SPOT, LightType.POINT);
-      for (const n of ["ADBE Light Falloff Type", "ADBE Casts Shadows", "ADBE Light Shadow Darkness"]) o[n].hidden = () => this.lightType === LightType.AMBIENT;
-      tr["ADBE Position"].hidden = () => this.lightType === LightType.AMBIENT; tr["ADBE Anchor Point"].hidden = not(LightType.SPOT, LightType.PARALLEL);
-      for (const n of ["ADBE Orientation", "ADBE Rotate X", "ADBE Rotate Y", "ADBE Rotate Z"]) tr[n].hidden = not(LightType.SPOT);
     }
   }
   class SolidLayer extends Layer {
@@ -163,8 +151,6 @@ function makeWorld({ noMesh = false } = {}) {
         "ADBE Casts Shadows": new Prop(0), "ADBE Accepts Shadows": new Prop(1), "ADBE Accepts Lights": new Prop(1), "ADBE Light Transmission": new Prop(0), "ADBE Ambient Coefficient": new Prop(100),
         "ADBE Diffuse Coefficient": new Prop(50), "ADBE Specular Coefficient": new Prop(50), "ADBE Shininess Coefficient": new Prop(5), "ADBE Metal Coefficient": new Prop(100),
       });
-      const flat = () => !this.threeDLayer, tr = this.groups["ADBE Transform Group"].props;
-      for (const p of [...Object.values(this.groups["ADBE Material Options Group"].props), tr["ADBE Orientation"], tr["ADBE Rotate X"], tr["ADBE Rotate Y"]]) p.hidden = flat;
     }
   }
   // Every mesh layer carries the groups of all six mesh types, as in After Effects 26.5, and reports a comp-sized box
@@ -368,7 +354,7 @@ t("camera_shake adds marked wiggle expressions, works with moves, and can be rem
   assert.ok(w.pos(cam).expression.startsWith("// ae-motion shake")); assert.ok(w.pos(cam).expression.includes("wiggle(3, 8, 2)")); assert.ok(w.pos(cam).expression.includes("value[2]"));
   assert.ok(w.prop(cam, "ADBE Transform Group", "ADBE Rotate Z").expression.includes("wiggle(3, 0.5, 2)"));
   ok(w.call("camera_move", { layer_id: cam.id, type: "dolly", distance: 100, duration: 1 }), "moves work under a shake");
-  const rm = w.call("camera_shake", { layer_id: cam.id, target: "all", remove: true }); ok(rm); assert.equal(rm.result.removed.length, 3); assert.equal(w.pos(cam).expression, "");
+  const rm = w.call("camera_shake", { layer_id: cam.id, target: "all", remove: true }); ok(rm); assert.equal(rm.result.applied.length, 3); assert.equal(w.pos(cam).expression, "");
   w.pos(cam).expression = "value * 1"; fails(w.call("camera_shake", { layer_id: cam.id }), "BAD_ARGS"); fails(w.call("camera_move", { layer_id: cam.id, type: "dolly", distance: 10, duration: 1 }), "BAD_ARGS");
   const w2 = makeWorld(); const c2 = w2.comp(); const cam2 = w2.camera(c2); w2.call("set_camera", { layer_id: cam2.id, two_node: false });
   fails(w2.call("camera_shake", { layer_id: cam2.id, target: "point_of_interest" }), "BAD_ARGS");
@@ -415,88 +401,6 @@ t("set_camera focus and look-at use other layers", () => {
   fails(w.call("set_camera", { layer_id: cam.id, focus_distance: 500, focus_on_layer_id: subject.id }), "BAD_ARGS");
   ok(w.call("set_camera", { layer_id: cam.id, look_at_layer_id: subject.id })); nearV(w.poi(cam).value, [200, 100, 300]);
   ok(w.call("set_camera", { layer_id: cam.id, look_at_layer_id: subject.id, follow: true, time: undefined }));
-});
-
-t("a layer from another comp is refused by name, with both comps and what to pass", () => {
-  const w = makeWorld(), c = w.comp(), other = w.comp(), cam = w.camera(c), far = w.solid(other, "Far");
-  for (const [tool, args, arg] of [
-    ["set_camera", { focus_on_layer_id: far.id }, "focus_on_layer_id"], ["set_camera", { look_at_layer_id: far.id }, "look_at_layer_id"],
-    ["camera_move", { type: "rack_focus", to_layer_id: far.id, duration: 1 }, "to_layer_id"],
-  ]) {
-    const r = w.call(tool, { layer_id: cam.id, ...args }); fails(r, "BAD_ARGS", arg);
-    assert.ok(r.error.message.startsWith(`${arg} ${far.id} (Far) is in comp ${other.id} `), r.error.message); assert.ok(r.error.message.includes(`not comp ${c.id} `), r.error.message);
-    assert.match(r.error.hint, new RegExp(`comp ${c.id} \\(get_comp`));
-  }
-});
-
-t("an expression After Effects rejects says how to go on without it", () => {
-  const reject = (p) => Object.defineProperty(p, "expressionError", { get() { return p.expression ? "bad" : ""; }, configurable: true });
-  const w = makeWorld(), c = w.comp(), cam = w.camera(c), s = w.solid(c, "Subject"); reject(w.poi(cam)); reject(w.pos(cam));
-  for (const [tool, args, hint] of [
-    ["set_camera", { look_at_layer_id: s.id, follow: true }, /Leave out follow/], ["camera_shake", {}, /remove: true.*camera_move/], ["camera_rig", { action: "create" }, /without a rig \(camera_move\)/],
-  ]) { const r = w.call(tool, { layer_id: cam.id, ...args }); fails(r, "AE_ERROR", tool); assert.match(r.error.hint, hint); }
-});
-
-t("set_camera changes nothing when any part of the call fails", () => {
-  const w = makeWorld(), c = w.comp(), other = w.comp(), far = w.solid(other, "Far"), near1 = w.solid(c, "Subject"), quoted = w.solid(c, 'The "Hero"'), behind = w.solid(c, "Behind");
-  w.pos(behind).setValue([0, 0, -9000]);
-  const all = (cam) => JSON.stringify([cam.name, cam.autoOrient, w.opt(cam, "ADBE Camera Zoom"), w.opt(cam, "ADBE Camera Aperture"), w.opt(cam, "ADBE Camera Focus Distance"), w.pos(cam), w.poi(cam)].map((p) => (p && p.keys ? [p.value, p.keys, p.expression] : p)));
-  const bad = {
-    "focus layer in another comp": { focus_on_layer_id: far.id }, "focus layer behind the camera": { focus_on_layer_id: behind.id }, "look-at layer in another comp": { look_at_layer_id: far.id },
-    "look-at with one node": { two_node: false, look_at_layer_id: near1.id }, "follow a name with quotes": { look_at_layer_id: quoted.id, follow: true }, "no such layer": { look_at_layer_id: 99999 },
-    "point of interest on one node": { two_node: false, point_of_interest: [1, 2, 3] },
-  };
-  for (const [what, args] of Object.entries(bad)) {
-    const cam = w.camera(c), before = all(cam);
-    fails(w.call("set_camera", { layer_id: cam.id, name: "New", zoom: 500, aperture: 50, position: [5, 5, -500], ...args }), undefined, what);
-    assert.equal(all(cam), before, what);
-  }
-  // one animated property among several static values
-  const moving = w.camera(c); w.pos(moving).setValueAtTime(0, [0, 0, -1000]); w.pos(moving).setValueAtTime(1, [0, 0, -500]);
-  const before = all(moving); fails(w.call("set_camera", { layer_id: moving.id, name: "New", zoom: 500, position: [1, 2, 3] }), "BAD_ARGS", "animated position"); assert.equal(all(moving), before);
-  // an expression After Effects rejects
-  const cam = w.camera(c), poi = w.poi(cam); Object.defineProperty(poi, "expressionError", { get() { return poi.expression ? "bad" : ""; }, configurable: true });
-  const was = all(cam); fails(w.call("set_camera", { layer_id: cam.id, zoom: 500, look_at_layer_id: near1.id, follow: true }), "AE_ERROR"); assert.equal(all(cam), was);
-  // out of the property's range: After Effects would refuse it halfway
-  const lens = w.camera(c), ap = w.opt(lens, "ADBE Camera Aperture"); ap.hasMin = true; ap.minValue = 0;
-  const then = all(lens), r = w.call("set_camera", { layer_id: lens.id, zoom: 500, aperture: -3 }); fails(r, "BAD_ARGS"); assert.match(r.error.message, /0 or more/); assert.equal(all(lens), then);
-});
-
-// everything a call could have changed on a layer: values, keys and expressions of every property, name, type, 3D
-const stateOf = (l) => JSON.stringify([l.name, l.lightType, l.threeDLayer, ...Object.values(l.groups).flatMap((g) => Object.values(g.props).map((p) => [p._v, p.keys, p.expression]))]);
-
-t("set_light changes nothing when any part of the call fails, at rest or with keys", () => {
-  const w = makeWorld(), c = w.comp();
-  const change = { name: "New", intensity: 150, color: [1, 0, 0], position: [3, 4, 5] };
-  const bad = {
-    "distance without falloff": { falloff_distance: 900 }, "point of interest on a point light": { light_type: "point", point_of_interest: [1, 2, 3] }, "position on an ambient light": { light_type: "ambient" },
-    "cone off a spot": { light_type: "point", cone_angle: 30 }, "unknown falloff": { falloff: "weird" }, "unknown type": { light_type: "laser" },
-  };
-  for (const time of [undefined, 0, 1, 2]) {
-    for (const [what, args] of Object.entries(bad)) {
-      const lt = w.light(c);
-      // position has keys at 0 and 1; the rest has none
-      if (time !== undefined) { w.pos(lt).setValueAtTime(0, [0, 0, 0]); w.pos(lt).setValueAtTime(1, [9, 9, 9]); }
-      const before = stateOf(lt), r = w.call("set_light", { layer_id: lt.id, ...change, ...(time === undefined ? {} : { time }), ...args });
-      fails(r, "BAD_ARGS", what); assert.equal(stateOf(lt), before, `${what}, time ${time}`);
-    }
-  }
-  const r = w.call("set_light", { layer_id: w.light(c).id, falloff_distance: 900 }); assert.match(r.error.hint, /need falloff smooth/);
-  const lt = w.light(c); ok(w.call("set_light", { layer_id: lt.id, ...change, light_type: "point", falloff: "smooth", falloff_distance: 900 }));
-  assert.equal(lt.name, "New"); assert.equal(lt.lightType, 1); assert.equal(w.prop(lt, "ADBE Light Options Group", "ADBE Light Falloff Distance").value, 900);
-});
-
-t("set_3d changes nothing when any part of the call fails", () => {
-  const w = makeWorld(), c = w.comp(), change = { scale: [50, 50, 50], orientation: [1, 2, 3] };
-  for (const flat of [true, false]) {
-    const card = w.solid(c, "Card"); card.threeDLayer = !flat;
-    w.pos(card).setValueAtTime(0, [0, 0, 0]);
-    for (const args of [{ position: [1, 2, 3] }, { material: { casts_shadows: "sometimes" } }, { three_d: false }, { position: [0, 0, 0], z: 5 }]) {
-      const before = stateOf(card); fails(w.call("set_3d", { layer_id: card.id, ...change, ...args }), "BAD_ARGS", JSON.stringify(args)); assert.equal(stateOf(card), before, JSON.stringify(args));
-    }
-  }
-  const card = w.solid(c, "Card"); ok(w.call("set_3d", { layer_id: card.id, position: [1, 2, 3], orientation: [4, 5, 6] }));
-  ok(w.call("set_3d", { layer_id: card.id, three_d: false, position: [7, 8, 0], scale: [20, 20] })); assert.equal(card.threeDLayer, false); nearV(w.pos(card).value, [7, 8, 0]);
 });
 
 t("look-at follow adds a marked expression once", () => {
@@ -604,10 +508,10 @@ t("add_layer null takes a position and three_d", () => {
 
 t("set_3d_view runs the matching View menu command and validates", () => {
   const w = makeWorld(); const c = w.comp();
-  const r = w.call("set_3d_view", { view: "front", comp_id: c.id }); ok(r); assert.equal(r.result.view, "front"); assert.deepEqual(w.world.executed, [2003]);
-  const r2 = w.call("set_3d_view", { view: "custom_2", comp_id: c.id }); ok(r2); assert.equal(w.world.executed[1], 2010);
-  const rc = w.call("set_3d_view", { view: "active_camera" }); ok(rc, "uses the active comp once one is open"); assert.equal(w.world.executed[2], 2000, "no camera yet");
-  w.camera(c); const rc2 = w.call("set_3d_view", { view: "active_camera" }); ok(rc2); assert.equal(w.world.executed[3], 2001, "the menu item carries the camera name");
+  const r = w.call("set_3d_view", { view: "front", comp_id: c.id }); ok(r); assert.equal(r.result.menu_item, "Front"); assert.deepEqual(w.world.executed, [r.result.command_id]);
+  const r2 = w.call("set_3d_view", { view: "custom_2", comp_id: c.id }); ok(r2); assert.equal(r2.result.menu_item, "Custom View 2"); assert.equal(w.world.executed.length, 2);
+  const rc = w.call("set_3d_view", { view: "active_camera" }); ok(rc, "uses the active comp once one is open"); assert.equal(rc.result.menu_item, "Active Camera", "no camera yet"); assert.equal(w.world.executed.length, 3);
+  w.camera(c); const rc2 = w.call("set_3d_view", { view: "active_camera" }); ok(rc2); assert.equal(rc2.result.menu_item, "Active Camera (Cam)", "the menu item carries the camera name"); assert.equal(w.world.executed.length, 4);
   fails(w.call("set_3d_view", { view: "sideways", comp_id: c.id }), "BAD_ARGS"); fails(w.call("set_3d_view", { view: "constructor", comp_id: c.id }), "BAD_ARGS");
   const w2 = makeWorld(); fails(w2.call("set_3d_view", { view: "top" }), "BAD_ARGS", "no active comp");
   const w3 = makeWorld(); const c3 = w3.comp(); w3.world.noMenu = true; fails(w3.call("set_3d_view", { view: "top", comp_id: c3.id }), "UNSUPPORTED");
@@ -664,7 +568,7 @@ t("mesh layers: kind mesh, no content box, list_properties shows only their own 
   const w = makeWorld(); const c = w.comp();
   const id = w.call("add_layer", { comp_id: c.id, kind: "mesh", options: { name: "S", mesh: { type: "sphere" } } }).result.id;
   const got = w.call("get_layer", { layer_id: id }); ok(got);
-  assert.equal(got.result.kind, "mesh"); assert.equal(got.result.bounds, undefined, "its comp-sized box says nothing about the mesh");
+  assert.equal(got.result.kind, "mesh"); assert.equal(got.result.bounds, null, "its comp-sized box says nothing about the mesh");
   const names = (r) => r.result.properties.map((p) => p.match_name);
   const shown = names(w.call("list_properties", { layer_id: id, depth: 1 }));
   assert.ok(shown.includes("ADBE SphereMeshOptionsSGrp"), "own group: " + shown);

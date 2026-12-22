@@ -62,8 +62,7 @@ type Args<S extends z.ZodRawShape> = z.infer<z.ZodObject<S>>;
  * every digit costs tokens. 6 digits keep sub-pixel positions and frame times exact enough.
  */
 function roundNumbers(_key: string, v: unknown): unknown {
-  if (typeof v !== "number" || Number.isInteger(v) || !Number.isFinite(v)) return v;
-  return Math.abs(v) < 1e-9 ? 0 : Number(v.toPrecision(6)); // what is left of a sum that should be 0 (-1.5e-13)
+  return typeof v === "number" && !Number.isInteger(v) && Number.isFinite(v) ? Number(v.toPrecision(6)) : v;
 }
 
 /** A compact JSON text result. Compact rather than pretty-printed: indentation roughly doubles the size. */

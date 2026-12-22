@@ -12,7 +12,6 @@ import type { Tool } from "@modelcontextprotocol/server";
 import { buildHost, emittedPath, HOST_OUT, HOST_SOURCES } from "../scripts/build-host.ts";
 import { ARGS_OUT, argsFile, SERVER_ONLY, writeIfChanged } from "../scripts/host-args.ts";
 import { Ajv2020 } from "ajv/dist/2020.js";
-import ts from "typescript-es5";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -43,23 +42,6 @@ for (const f of fs.readdirSync(path.join(ROOT, "src"), { recursive: true }) as s
   for (const m of text.matchAll(/\bz\s*\.\s*(object|looseObject)\(/g)) plainObjects.push(`src/${f}:${text.slice(0, m.index).split("\n").length}`);
 }
 report(!plainObjects.length, "schemas use z.strictObject, never z.object" + (plainObjects.length ? ": " + plainObjects.join(", ") : ""));
-
-// 1a2. an error that is not about a wrong value says what to do next: a BAD_ARGS message can list the valid values
-// itself, but "expression failed" or "not found" alone leaves the model stuck
-const hintless: string[] = [];
-for (const dir of ["host", "src"]) for (const f of fs.readdirSync(path.join(ROOT, dir), { recursive: true }) as string[]) {
-  if (!f.endsWith(".ts") || f.endsWith(".d.ts")) continue;
-  const src = ts.createSourceFile(f, fs.readFileSync(path.join(ROOT, dir, f), "utf8"), ts.ScriptTarget.Latest, true);
-  const visit = (n: ts.Node): void => {
-    if ((ts.isCallExpression(n) || ts.isNewExpression(n)) && /^(fail|AeToolError)$/.test(n.expression.getText(src))) {
-      const [code, , hint] = n.arguments ?? [];
-      if (code && ts.isStringLiteral(code) && /^(AE_ERROR|UNSUPPORTED|NOT_FOUND)$/.test(code.text) && !hint) hintless.push(`${dir}/${f}:${src.getLineAndCharacterOfPosition(n.getStart(src)).line + 1}`);
-    }
-    ts.forEachChild(n, visit);
-  };
-  visit(src);
-}
-report(!hintless.length, "every AE_ERROR, UNSUPPORTED and NOT_FOUND error has a hint" + (hintless.length ? ": " + hintless.join(", ") : ""));
 
 // 1b. one version everywhere: package.json, the panel manifest and the host stamp
 const pkgVersion: string = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8")).version;

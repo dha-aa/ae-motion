@@ -13,7 +13,7 @@ type With<T, K extends keyof T> = T & { [P in K]-?: NonNullable<T[P]> };
 function has<T, K extends keyof T>(o: T, k: K): o is With<T, K> { return o[k] !== undefined && o[k] !== null; }
 
 function need<T, K extends keyof T & string>(a: T, names: K[]): asserts a is With<T, K> {
-  for (var i = 0; i < names.length; i++) if (!has(a, names[i])) fail("BAD_ARGS", "Missing argument: " + names[i], "This call needs " + names.join(", "));
+  for (var i = 0; i < names.length; i++) if (!has(a, names[i])) fail("BAD_ARGS", "Missing argument: " + names[i]);
 }
 
 // Run fn and return its result, or undefined if it throws (for optional DOM reads that differ between versions).

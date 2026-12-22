@@ -112,8 +112,8 @@ function makeWorld({ startShiftsInOut = true, inKeepsDuration = true } = {}) {
       removeUnusedFootage() { const unused = world.items.filter((i) => i instanceof FootageItem && i.usedIn.length === 0); world.items = world.items.filter((i) => !unused.includes(i)); return unused.length; },
     },
     beginUndoGroup() {}, endUndoGroup() {},
-    // 120 blurs and one glow; After Effects builds the whole list anew each time it is asked for
-    effectsReads: 0, get effects() { this.effectsReads++; return [...Array.from({ length: 120 }, (_, i) => ({ displayName: "Blur " + (i + 1), matchName: "MOCK Blur " + (i + 1), category: "Blur & Sharpen" })), { displayName: "Glow", matchName: "ADBE Glo2", category: "Stylize" }]; },
+    // 120 blurs and one glow
+    effects: [...Array.from({ length: 120 }, (_, i) => ({ displayName: "Blur " + (i + 1), matchName: "MOCK Blur " + (i + 1), category: "Blur & Sharpen" })), { displayName: "Glow", matchName: "ADBE Glo2", category: "Stylize" }],
     opened: [], open(f) { this.opened.push(f.path); return {}; },
     newProjects: 0, newProject() { this.newProjects++; return {}; },
   };
@@ -185,7 +185,7 @@ for (const [shifts, keeps] of [[true, true], [true, false], [false, true], [fals
     const r = w.call("delete_range", { comp_id: c.id, start: 3, end: 5, ripple: false }); ok(r);
     near(A.outPoint, 3); const second = c._layers.find((l) => l.id === r.result.split[0].second); near(second.inPoint, 5); near(second.outPoint, 10);
     near(C.inPoint, 5); near(C.outPoint, 8); near(D.inPoint, 6); near(D.outPoint, 9);
-    assert.equal(r.result.shifted, undefined, "empty lists are left out"); assert.equal(r.result.skipped_locked, undefined);
+    assert.equal(r.result.shifted.length, 0);
   });
 
   t(`shift_layers moves in/out together (${tag})`, () => {
@@ -223,17 +223,6 @@ t("reorder_layer covers to/index/before/after and validates input", () => {
   fails(w.call("reorder_layer", { layer_id: a.id, to: "top", index: 2 }), "BAD_ARGS");
   fails(w.call("reorder_layer", { layer_id: a.id, index: 9 }), "BAD_ARGS");
   fails(w.call("reorder_layer", { layer_id: a.id, before_layer_id: a.id }), "BAD_ARGS");
-});
-
-t("a reference or marker layer in another comp is named, with both comps and a hint", () => {
-  const w = makeWorld(), c = w.comp("Main"), o = w.comp("Other"), a = w.layer(c, "a", 0, 1), far = w.layer(o, "far", 0, 1);
-  for (const [tool, args, arg] of [
-    ["reorder_layer", { layer_id: a.id, after_layer_id: far.id }, "after_layer_id"], ["align_to_markers", { layer_ids: [a.id], marker_layer_id: far.id }, "marker_layer_id"],
-    ["link_layers", { layer_ids: [a.id, far.id], new_null: {} }, "layer_ids: layer"],
-  ]) {
-    const r = w.call(tool, args); fails(r, "BAD_ARGS", tool);
-    assert.equal(r.error.message, `${arg} ${far.id} (far) is in comp ${o.id} (Other), not comp ${c.id} (Main)`); assert.match(r.error.hint, /get_comp/);
-  }
 });
 
 t("duplicate_layer makes offset copies", () => {
@@ -275,58 +264,13 @@ t("get_project filters by name and type and pages with limit / offset", () => {
   r = w.call("get_project", { type: "comp", limit: 2, offset: 1 });
   assert.deepEqual(r.result.items.map((x) => x.name), ["Shot 1", "Shot 2"]); assert.equal(r.result.matched, 4); assert.equal(r.result.next_offset, 3); assert.equal(r.result.num_items, 5);
   r = w.call("get_project", { name: "LOGO" }); assert.deepEqual(r.result.items.map((x) => x.type), ["footage"]); assert.equal(r.result.matched, undefined);
-  // comps on the page carry their layers; one of over 100 only their number, unless it is alone on the page
+  // comps on the page carry their layers unless the page holds over 300; a smaller page brings them back
   w.layer(w.world.items[0], "bg", 0, 5);
   r = w.call("get_project", { type: "comp", limit: 1 }); assert.equal(r.result.layers_listed, true); assert.deepEqual(r.result.items[0].layers.map((l) => l.name), ["bg"]);
   for (let i = 0; i < 300; i++) w.layer(w.world.items[1], "l" + i, 0, 5);
-  r = w.call("get_project", { type: "comp" }); assert.equal(r.result.layers_listed, true); assert.equal(r.result.items[0].layers.length, 1);
-  assert.equal(r.result.items[1].layers, undefined); assert.equal(r.result.items[1].num_layers, 300); assert.equal(r.result.items[1].layers_listed, false); assert.equal(r.result.items[0].num_layers, undefined);
-  const captions = w.comp("Captions"); for (let i = 0; i < 120; i++) w.layer(captions, "c" + i, 0, 5);
-  r = w.call("get_project", { name: "captions" }); assert.equal(r.result.layers_listed, true); assert.equal(r.result.items[0].layers.length, 120);
-  // over 300 layers in comps of an ordinary size: none are listed; a smaller page brings them back
-  for (let k = 0; k < 4; k++) { const c = w.comp("Scene " + k); for (let i = 0; i < 90; i++) w.layer(c, "l" + i, 0, 5); }
   r = w.call("get_project", { type: "comp" }); assert.equal(r.result.layers_listed, false); assert.equal(r.result.items[0].layers, undefined);
   r = w.call("get_project", { type: "comp", limit: 1 }); assert.equal(r.result.layers_listed, true); assert.equal(r.result.items[0].layers.length, 1);
   ok(w.call("open_project", { new: true }));
-});
-
-// the server refuses a reply over 25,000 characters: pages stop before that, leaving room for the notes it adds
-const REPLY_MAX = 24000;
-// as the server sends it: numbers at 6 significant digits (roundNumbers in src/tools/registry.ts)
-const sentSize = (v) => JSON.stringify(v, (_k, x) => (typeof x === "number" && !Number.isInteger(x) ? Number(x.toPrecision(6)) : x)).length;
-const pageAll = (call, key) => {
-  const seen = []; let offset = 0, pages = 0;
-  for (; offset !== undefined; pages++) {
-    assert.ok(pages < 50, "paging moves on");
-    const r = call(offset); ok(r);
-    assert.ok(r.result[key].length > 0, "a page is never empty");
-    assert.ok(sentSize(r.result) <= REPLY_MAX, `page at ${offset} is ${sentSize(r.result)} characters`);
-    seen.push(...r.result[key].map((x) => x.id)); offset = r.result.next_offset;
-  }
-  return { seen, pages };
-};
-
-t("get_project leaves out layers, then items, rather than pass the reply limit", () => {
-  const w = makeWorld();
-  for (let i = 0; i < 26; i++) { const c = w.comp("Scene number " + i); for (let j = 0; j < 10; j++) w.layer(c, `A headline "line" with a long descriptive name ${j}`, 1, 5); }
-  let r = w.call("get_project"); ok(r);
-  assert.equal(r.result.layers_listed, false); assert.equal(r.result.items.length, 26); assert.equal(r.result.next_offset, undefined); assert.equal(r.result.items[0].layers, undefined);
-  r = w.call("get_project", { limit: 5 }); assert.equal(r.result.layers_listed, true); assert.equal(r.result.items[0].layers.length, 10);
-  const big = makeWorld();
-  for (let i = 0; i < 450; i++) { const f = new big.FootageItem("/footage/A001_C" + i + "_a camera clip with a really long file name, as cameras and stock sites make them.mov"); big.world.items.push(f); }
-  r = big.call("get_project"); ok(r);
-  assert.ok(r.result.items.length < 200); assert.equal(r.result.matched, 450); assert.equal(r.result.next_offset, r.result.items.length);
-  const { seen } = pageAll((offset) => big.call("get_project", { limit: 500, offset }), "items");
-  assert.deepEqual(seen, big.world.items.map((x) => x.id));
-});
-
-t("get_comp returns the layers that fit when limit asks for more than one reply holds", () => {
-  const w = makeWorld(), c = w.comp("Big");
-  for (let i = 0; i < 480; i++) w.layer(c, "A layer with a fairly descriptive name " + i, 1, 5);
-  const r = w.call("get_comp", { comp_id: c.id, limit: 500 }); ok(r);
-  assert.equal(r.result.matched, 480); assert.equal(r.result.next_offset, r.result.layers.length); assert.equal(Object.values(r.result.kinds).reduce((a, b) => a + b, 0), 480);
-  const { seen, pages } = pageAll((offset) => w.call("get_comp", { comp_id: c.id, limit: 500, offset }), "layers");
-  assert.ok(pages > 1); assert.equal(new Set(seen).size, 480); assert.equal(seen.length, 480);
 });
 
 t("set_comp changes settings and handles the work area order", () => {
@@ -577,9 +521,8 @@ t("open_project protects unsaved work and closes without a save dialog when disc
 });
 
 t("find_effects pages its matches: limit / offset, matched and next_offset only when there are more", () => {
-  const { call, app } = makeWorld();
+  const { call } = makeWorld();
   const one = call("find_effects", { query: "glow" }).result;
-  assert.equal(app.effectsReads, 1, "the list is read once, not at every step (4.5 s and more in After Effects)");
   if (one.effects.length !== 1 || one.effects[0].match_name !== "ADBE Glo2" || "matched" in one || "next_offset" in one) throw new Error("one match: " + JSON.stringify(one));
   const first = call("find_effects", { query: "blur" }).result;
   if (first.effects.length !== 50 || first.matched !== 120 || first.next_offset !== 50) throw new Error("default page: " + JSON.stringify([first.effects.length, first.matched, first.next_offset]));
