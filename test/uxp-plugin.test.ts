@@ -11,6 +11,8 @@ import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import vm from "node:vm";
 import { WebSocket, WebSocketServer } from "ws";
+import { hostSwap } from "./compare/host-swap.ts";
+import { HOST_JS, loadHost } from "./load-host.ts";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const HOME = fs.mkdtempSync(path.join(os.tmpdir(), "ae-motion-uxp-plugin-"));
@@ -146,6 +148,15 @@ check("one click only arms the button", asked === 0 && el("update-btn").textCont
 el("update-btn").click!();
 await until(() => /Installed/.test(el("update-log").textContent));
 check("the second click asks the server, and its output shows", asked === 1 && /Checked out v10\.0\.0\./.test(el("update-log").textContent) && /Restart After Effects/.test(el("update-log").textContent) && !el("update-btn").disabled, el("update-log").textContent);
+
+// comparing versions (test/compare): run_jsx puts another build's host commands into the object the plugin calls
+{
+  const world: Record<string, any> = { app: { version: "27.1x63", beginUndoGroup() {}, endUndoGroup() {} } }, host = loadHost(world), first = host.version, other = path.join(HOME, "other-host.js");
+  fs.writeFileSync(other, fs.readFileSync(HOST_JS, "utf8").replace(`version: ${JSON.stringify(first)}`, 'version: "0.0.1"'));
+  const swap = (file: string) => JSON.parse(host.dispatch(JSON.stringify({ cmd: "run_jsx", args: { code: hostSwap(file) } })));
+  const there = swap(other), version = host.version, back = swap(HOST_JS);
+  check("another build's host.js can be swapped in and back", there.ok && version === "0.0.1" && back.ok && host.version === first, [there, version, back, host.version]);
+}
 
 child.stdin.write(JSON.stringify({ quit: true }) + "\n");
 await new Promise((r) => child.on("close", r));

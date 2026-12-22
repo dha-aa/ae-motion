@@ -31,7 +31,7 @@ function elevate(v: Vec, deg: number): Vec {
 // Unit vector to the right of view direction f, in the horizontal plane.
 function rightOf(f: Vec): Vec {
   var h = Math.sqrt(f[0] * f[0] + f[2] * f[2]);
-  if (h < 1e-9) fail("BAD_ARGS", "The camera looks straight up or down, so truck is undefined");
+  if (h < 1e-9) fail("BAD_ARGS", "The camera looks straight up or down, so truck is undefined", "Move the camera or its point_of_interest a little sideways first (set_camera)");
   return [f[2] / h, 0, -f[0] / h];
 }
 

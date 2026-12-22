@@ -12,7 +12,11 @@ Moves ae-motion from Adobe's CEP to UXP (a major version: After Effects 2027 / 2
 - **The connection runs the other way:** a UXP plugin can't accept connections, so the MCP server listens (on `127.0.0.1`, ports 47700-47719) and the plugin connects to every server running (Claude Code and Claude Desktop at once). The token is never sent: both sides prove they hold it, so another program can neither drive After Effects through the plugin nor pose as it.
 - `run_jsx` runs JavaScript against the UXP API (`app`, the classes and the enums are in scope), not ExtendScript.
 - The panel's Update button asks a connected MCP server to run the update (a UXP plugin can't start programs); afterwards, restart After Effects and your AI client.
-- Claude works with you the same way in every project: it renders only when you ask, reads the comp again after you edit by hand and keeps your changes, changes only what you asked for (undo means exactly the earlier version), and studies a reference in full before comparing its frames with yours. The `guide` tool's `workflow` topic has the rules; the first three are also in the server instructions and the render rule in `render_start`'s description, because the guide alone was not enough: people still had to say "don't render yet".
+- `get_project` gives only the number of layers (`num_layers`, `layers_listed: false`) for a comp of more than 100 layers when the page has other comps. One comp of captions used to fill most of the reply, or push every other comp's layers out of it. `name` or `get_comp` still list them.
+- `set_text` returns each range with the fields you passed, read back, so there is no need to read the text again.
+- `set_3d` with `three_d: false` refuses `z`, `orientation`, `rotation` x / y and `material`, which only a 3D layer has.
+- A new evaluation (`test/eval/run.ts`) measures how well a model works with the tools: questions and small jobs in a fixed project, checked by code. `test/compare/run.ts` compares two versions without a model: the same calls on both, with tokens, time and failures side by side.
+- More errors say what to do next. A layer from the wrong comp is named together with both comps (`focus_on_layer_id 12 (Title) is in comp 3 (Intro), not comp 1 (Main)`) instead of "That layer is in a different comp", and a rejected look-at, shake, rig or text reveal expression, a missing menu command, a file without audio and a layer of the wrong kind each come with a way forward.
 
 ### Added
 - A `TIMEOUT` says exactly whether the command had started: the plugin reports it, and drops a command that timed out while waiting. A disconnect during a call is `BRIDGE_DOWN` and says the same.
@@ -29,10 +33,21 @@ Moves ae-motion from Adobe's CEP to UXP (a major version: After Effects 2027 / 2
 
 ### Fixed
 - `set_text` `left_indent` / `right_indent` were silently ignored (After Effects calls them startIndent / endIndent); they now apply.
+- `get_project` works on bigger projects without a `limit`. From about 26 comps of 10 layers, or 200 footage files, its reply passed the 25,000-character limit and came back as an error, on the first call every client makes. It now leaves out the layers first (`layers_listed: false`), then returns the items that fit, with `next_offset` for the rest.
+- `get_comp` with a large `limit` returns the layers that fit and `next_offset`, instead of an error.
+- `set_camera`, `set_light` and `set_3d` change nothing when the call fails. A wrong `focus_on_layer_id` or `look_at_layer_id`, a value on an animated property, or a setting the layer does not have (a falloff distance without falloff) used to leave the new name, zoom, intensity or position in place although the call returned an error. A number out of a property's range now says what the range is.
+- `set_text` with new text keeps the styling of its parts. Changing `$49` to `$39` made the big white digits small and orange like the `$`, because After Effects gives new text the first character's style. The same words now keep their styling and a changed word takes that of the word it replaces; the result's `ranges` show what came out. Lines keep their own styling, and paragraphs their alignment, indents and spacing. Passing `ranges` with the text still means only those apply.
+- `find_effects` answers in about 10 ms instead of 4.5 s or more. It asked After Effects for the whole effects list again at every step of its search.
 
 ### Known gaps
 - Exporting a `.mogrt` file: After Effects (Beta) 27.1's scripting can't (the export fails), so `essential_graphics` sets the template up and the export stays in the Essential Graphics panel.
 - Mesh layers (`add_layer` `kind: mesh`): the colour and material can't be set, because After Effects (Beta) 27.1's UXP API can't reach the mesh material. The mesh is still made, and the result has a `note` saying so.
+
+## 2.28.2 — 2026-12-19
+
+### Changed
+- ae-motion tells Claude how to work with you: render only when you ask, read the comp again after you edit by hand and keep your changes, change only what you asked for (undo means exactly the earlier version), and study a reference in full before comparing its frames with yours. The `guide` tool's `workflow` topic has the rules; the first three are also in the server instructions and the render rule in `render_start`'s description, because the guide alone was not enough: people still had to say "don't render yet".
+- The `guide` tool says that `save_project` with `snapshot: true` saves the project over its own file before keeping the copy.
 
 ## 2.28.1 — 2026-12-18
 

@@ -68,7 +68,7 @@ export function registerMotionTools(r: ToolRegistry): void {
 
   // Two host calls: review_text (the small-text check and old reveals' lengths), then the review. Reading
   // TextDocuments inside the review's call corrupted ExtendScript's memory in After Effects 27.0 and crashed it soon
-  // after (host/CLAUDE.md); in a call of their own they are safe. A host.jsx from before review_text does the whole
+  // after (host/CLAUDE.md); in a call of their own they are safe. A host from before review_text does the whole
   // review in its review_motion.
   r.tool(
     "review_motion",

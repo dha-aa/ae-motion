@@ -223,7 +223,7 @@ t("errors: no audio, no menu command, silent track", () => {
   const w = makeWorld(loudness(grid(120, 0.25))), title = w.plain("Title");
   fails(w.call("beat_markers", { audio_layer_id: title.id }), "BAD_ARGS");
   const w2 = makeWorld(loudness(grid(120, 0.25)), { menu: false }), a2 = w2.audioLayer("x.wav");
-  fails(w2.call("beat_markers", { audio_layer_id: a2.id }), "UNSUPPORTED");
+  assert.match(fails(w2.call("beat_markers", { audio_layer_id: a2.id }), "UNSUPPORTED").hint, /bpm/); // the grid needs no measuring
   assert.equal(a2.audioEnabled, true);
   const w3 = makeWorld(new Array(240).fill(0)), a3 = w3.audioLayer("silent.wav"), l3 = w3.plain("L");
   fails(w3.call("audio_react", { audio_layer_id: a3.id, layer_ids: [l3.id], path: "scale", from: [100, 100], to: [120, 120] }), "BAD_ARGS");

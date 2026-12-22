@@ -1,0 +1,43 @@
+<!-- Read-only questions about the project test/eval/fixture.ts builds. Answers are compared as text (case ignored). -->
+<evaluation>
+  <qa_pair>
+    <question>One caption in the vertical captions comp was switched off by mistake. What words does it show? Answer with the caption's exact text.</question>
+    <answer>The tide sets the clock</answer>
+  </qa_pair>
+  <qa_pair>
+    <question>Look at the scene that is on screen 14 seconds into the launch film. What is the font size, in pixels, of the largest text the viewer can see in it? Answer with the number only.</question>
+    <answer>96</answer>
+  </qa_pair>
+  <qa_pair>
+    <question>In the launch film, the price badge swings as it appears. At what time in the film, in seconds, is it turned furthest clockwise? Answer with two decimals, like 12.34.</question>
+    <answer>21.50</answer>
+  </qa_pair>
+  <qa_pair>
+    <question>Several layers across the scenes have a blur on them, but on one layer the blur is turned off. What is that layer's name?</question>
+    <answer>Steam</answer>
+  </qa_pair>
+  <qa_pair>
+    <question>In the coffee pouring scene the glow gets brighter and dimmer by itself. Which layer controls how strong it is? Answer with the layer's name.</question>
+    <answer>Kettle</answer>
+  </qa_pair>
+  <qa_pair>
+    <question>On the end card, if someone drags the control null of the logo to a new place, how many other layers move with it, counting those that follow it indirectly? Answer with the number only.</question>
+    <answer>6</answer>
+  </qa_pair>
+  <qa_pair>
+    <question>What is the camera's horizontal field of view 13 seconds into the launch film? Answer in degrees, rounded to a whole number, number only.</question>
+    <answer>65</answer>
+  </qa_pair>
+  <qa_pair>
+    <question>Which scene is the first to start after the moment the music drops in the launch film? Answer with the scene comp's name.</question>
+    <answer>Offer</answer>
+  </qa_pair>
+  <qa_pair>
+    <question>One finished scene never made it into the launch film. What is that scene comp's name?</question>
+    <answer>Tasting</answer>
+  </qa_pair>
+  <qa_pair>
+    <question>In the offer scene's headline, one word has a different colour from the rest. Which word?</question>
+    <answer>bags</answer>
+  </qa_pair>
+</evaluation>

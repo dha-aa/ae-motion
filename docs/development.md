@@ -149,7 +149,7 @@ Use semantic versioning: a breaking change (a removed or renamed tool or argumen
 | `render-check.test.ts` | The after-render check and delivery (`src/render/check.ts`: black, frozen and silent spans, loudness) against real ffmpeg on synthetic clips; skipped when ffmpeg is missing |
 | `server.test.ts` | The built server end to end over stdio, with a fake plugin (`test/fake-plugin.ts`) and a fake `aerender`: render lifecycle (failed start keeps old output, jobs stop on disconnect, the real output file is reported), `preview_frame` waiting, path sandboxing, the `run_jsx` gate. Skipped on Windows (uses a bash script); the `guide` tool (its map names exactly the registered tools, every example call passes its tool's schema, `get_project` points to it until read) |
 | `uxp-bridge.test.ts` | `WsBridge` against fake plugins: the handshake (a wrong token gets nothing), TIMEOUT wording (dropped or still running), BRIDGE_DOWN, the servers file; the plugin's SHA-256 |
-| `uxp-plugin.test.ts` | The real `uxp/plugin/main.js` in a vm with a fake UXP, against `WsBridge` in a child process: connecting, a server that can't prove the token, a timed-out command dropped before it starts, the Update button |
+| `uxp-plugin.test.ts` | The real `uxp/plugin/main.js` in a vm with a fake UXP, against `WsBridge` in a child process: connecting, a server that can't prove the token, a timed-out command dropped before it starts, the Update button; and swapping in another build's `host.js` (`test/compare/host-swap.ts`) |
 | `update-script.test.ts`, `register.test.ts`, `check-script.test.ts` | `scripts/update.ts` against throwaway git repos; `scripts/register.ts` (the installers' Claude Desktop / Claude Code registration) with a throwaway HOME and a fake `claude`; `scripts/check.ts` (the install check) with a fake plugin |
 | `docs.test.ts` | Links and `#section` links in the Markdown, docs sections named in messages, every `AE_*` variable documented in `docs/setup.md` |
 
@@ -167,6 +167,37 @@ node test/live/run.ts --yes --only spring               # checks whose name cont
 ```
 
 Each check gets its own comp. CI can't run them (no After Effects), so run them before a release and after any change to `host/` or `uxp/`; when a mock gets a new quirk, add a live check for it. `scripts/mcp-client.ts` is the small stdio MCP client they use.
+
+## Is a change better?
+
+It depends on what changed:
+
+- **A bug fix:** a test that fails on the old code and passes on the new one (`CONTRIBUTING.md`).
+- **Smaller or faster replies:** `test/compare/run.ts`. It runs about 35 calls on an older version and on this checkout, in the running After Effects and on the same project, and prints each reply's tokens, its time, and what fails now but worked before (exit code 1). No model, no cost, about a minute.
+- **Tool descriptions, instructions or the guide:** only a model can show it. Run the evaluation below on both versions, more than once.
+
+```bash
+npm run build && node test/compare/run.ts --yes              # against the newest UXP release, or the last commit while there is none; replaces the open project
+node test/compare/run.ts --yes --from HEAD~3 --only text     # another tag, branch or commit; calls whose name contains "text"
+```
+
+Token counts are the same every time, so any change in them is real. Times vary, so only differences of at least 30% and 40 ms are marked. More tokens can be right (a reply that now saves a second call): "reply changed" marks what to read, and both replies are saved in the folder it prints. The older version is built once in the temp folder; the plugin is left with this checkout's build. Both versions must be UXP builds: a CEP release (2.x) is refused, because its host script can't run in the plugin. When a tool gets a new use worth watching, add a call to `calls()`.
+
+## Evaluation with a model
+
+The tests check that the tools work; `test/eval/run.ts` checks that a model can use them. It builds a small fixed project in the running After Effects (`test/eval/fixture.ts`, no footage files), then runs Claude Code headless (`claude -p`, with only ae-motion's tools) once per task, with Claude Opus 5.6 (`--model` picks another):
+
+- `test/eval/questions.xml`: 10 read-only questions about the project, each with one exact answer.
+- `test/eval/builds.ts`: 6 small jobs in plain words, checked from what is in After Effects afterwards (bounds, values over time, pixels), whichever tools were used.
+
+```bash
+npm run build && node test/eval/run.ts --yes                 # replaces the open project; uses your Claude plan or API key
+node test/eval/run.ts --yes --only price                     # tasks whose name contains "price"
+```
+
+The report (`report.md` in the folder it prints, next to each task's full transcript) lists the calls, tool errors and what the model says slowed it down. That is usually worth more than the score: a task that passes after 30 calls, or the same complaint in several tasks, points at a tool to improve. Results vary a little from run to run, so look at more than one before concluding that a change helped. Not part of `npm test`. It is for changes to descriptions, instructions or the guide, and before a big release: its score is close to full, so it shows little about other changes.
+
+When you change the fixture, check the answers again, and that each job's check fails on the untouched comp and passes on a correct solution.
 
 ## Verification status
 

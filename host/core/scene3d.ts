@@ -37,7 +37,7 @@ function camOpt(l: Layer, match: string): Prop { return l.property("ADBE Camera 
 function isTwoNode(l: Layer): boolean { return l.autoOrient === AutoOrientType.CAMERA_OR_POINT_OF_INTEREST; }
 function needTwoNode(l: Layer): void { if (!isTwoNode(l)) fail("BAD_ARGS", "This camera is one-node (it has no point of interest)", "Call set_camera with two_node: true first"); }
 // Layer names are embedded in expressions inside double quotes.
-function cleanName(n: string): string { if (String(n).indexOf('"') !== -1) fail("BAD_ARGS", "Layer names used by rigs and look-at cannot contain double quotes"); return n; }
+function cleanName(n: string): string { if (String(n).indexOf('"') !== -1) fail("BAD_ARGS", "Layer names used by rigs and look-at cannot contain double quotes: " + n, "Rename the layer with set_layer name"); return n; }
 
 // Where to put keyframes for a camera's position or point of interest: the property itself, or the rig control that drives it.
 function keyTarget(l: Layer, match: string, label: string): Prop {
@@ -82,17 +82,23 @@ function scaleN(a: number[], dims: number): number[] { return dims === 2 ? [a[0]
 
 // Apply position / point_of_interest (or anchor) / scale / orientation / rotation from args a, statically or at time t.
 function applyXform(l: Layer, a: XformArgs, t?: number | null): void {
-  var r = a.rotation, dims = (l instanceof CameraLayer || l instanceof LightLayer || (l as AVLayer).threeDLayer) ? 3 : 2;
-  if (has(a, "position")) setAt(xformProp(l, "ADBE Position"), vN(a.position!, dims), t);
-  if (has(a, "point_of_interest")) setAt(xformProp(l, "ADBE Anchor Point"), vN(a.point_of_interest!, dims), t);
-  else if (has(a, "anchor")) setAt(xformProp(l, "ADBE Anchor Point"), vN(a.anchor!, dims), t);
-  if (has(a, "scale")) setAt(xformProp(l, "ADBE Scale"), scaleN(a.scale!, dims), t);
-  if (has(a, "orientation")) setAt(xformProp(l, "ADBE Orientation"), v3(a.orientation!), t);
+  var sets = xformSets(l, a), i;
+  for (i = 0; i < sets.length; i++) setAt(sets[i].p, sets[i].v, t);
+}
+// What applyXform sets, without setting it.
+function xformSets(l: Layer, a: XformArgs): PropSet[] {
+  var out: PropSet[] = [], r = a.rotation, dims = (l instanceof CameraLayer || l instanceof LightLayer || (l as AVLayer).threeDLayer) ? 3 : 2;
+  if (has(a, "position")) out.push({ p: xformProp(l, "ADBE Position"), v: vN(a.position!, dims) });
+  if (has(a, "point_of_interest")) out.push({ p: xformProp(l, "ADBE Anchor Point"), v: vN(a.point_of_interest!, dims) });
+  else if (has(a, "anchor")) out.push({ p: xformProp(l, "ADBE Anchor Point"), v: vN(a.anchor!, dims) });
+  if (has(a, "scale")) out.push({ p: xformProp(l, "ADBE Scale"), v: scaleN(a.scale!, dims) });
+  if (has(a, "orientation")) out.push({ p: xformProp(l, "ADBE Orientation"), v: v3(a.orientation!) });
   if (r) {
-    if (has(r, "x")) setAt(xformProp(l, "ADBE Rotate X"), r.x, t);
-    if (has(r, "y")) setAt(xformProp(l, "ADBE Rotate Y"), r.y, t);
-    if (has(r, "z")) setAt(xformProp(l, "ADBE Rotate Z"), r.z, t);
+    if (has(r, "x")) out.push({ p: xformProp(l, "ADBE Rotate X"), v: r.x });
+    if (has(r, "y")) out.push({ p: xformProp(l, "ADBE Rotate Y"), v: r.y });
+    if (has(r, "z")) out.push({ p: xformProp(l, "ADBE Rotate Z"), v: r.z });
   }
+  return out;
 }
 
 function xformInfo(l: Layer, t: number): Obj {

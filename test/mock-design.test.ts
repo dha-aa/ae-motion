@@ -236,6 +236,11 @@ t("3D layers, cameras and locked layers are refused; a position expression is re
   fails(w.call("align_layers", { layer_ids: [ex.id], align: "center" }), "BAD_ARGS");
 });
 
+t("text_to_shapes on another kind of layer says which kind it is and how to find text layers", () => {
+  const w = makeWorld(), l = w.make(null), e = fails(w.call("text_to_shapes", { layer_id: l.id }), "BAD_ARGS");
+  assert.match(e.message, new RegExp(`^Layer ${l.id} \\(.*\\) is a \\w+ layer, not text$`)); assert.match(e.hint, /kind: text/);
+});
+
 t("set_anchor moves the anchor to the content center without moving the layer", () => {
   const w = makeWorld();
   const l = w.make(w.TextLayer, { rect: [10, -90, 280, 94], pos: [100, 200], scale: [50, 50], rot: 45 });
@@ -400,7 +405,10 @@ t("set_text ranges style every match and a start/end span after the whole-layer 
     { match: "go", color: [1, 0.5, 0], font: "Arial-BoldMT" },
     { start: 8, stroke_color: [0, 0, 1], stroke_width: 2, all_caps: true },
   ] }));
-  assert.deepEqual(plain(r.ranges), [{ start: 0, end: 2, text: "go" }, { start: 8, end: 10, text: "go" }, { start: 8, end: 15, text: "go bold" }]);
+  assert.deepEqual(plain(r.ranges), [
+    { start: 0, end: 2, text: "go", font: "Arial-BoldMT", color: [1, 0.5, 0] }, { start: 8, end: 10, text: "go", font: "Arial-BoldMT", color: [1, 0.5, 0] },
+    { start: 8, end: 15, text: "go bold", stroke_color: [0, 0, 1], stroke_width: 2, all_caps: true },
+  ], "each range with its own fields, read back");
   const doc = w.comp._layers.find((x) => x.id === id).doc, ch = (i) => doc._chars[i];
   assert.equal(ch(3).fontSize, 60, "whole-layer size reaches every character");
   assert.deepEqual(plain(ch(0).fillColor), [1, 0.5, 0]); assert.equal(ch(0).font, "Arial-BoldMT");
@@ -420,7 +428,48 @@ t("get_text lists part styling as runs that differ from the first character", ()
   assert.deepEqual(plain(g.ranges), [{ start: 6, end: 9, text: "HOT", color: [1, 0, 0], faux_italic: true }]);
 });
 
-t("set_text ranges fail before anything changes; new text reports ranges_cleared", () => {
+t("set_text keeps part styling when the text changes: same words, the word that replaces a styled one, parts of a word", () => {
+  // each letter of style: "." plain, "A" / "B" styled; [text, style, new text, style expected]
+  const cases = [
+    ["$49", ".AA", "$39", ".AA"], ["$49", ".AA", "$1,299", ".AAAAA"], ["$49", ".AA", "$149", ".AAA"], ["$49", ".AA", "$499", ".AAA"], ["$49", ".AA", "$9", ".A"], ["$49", ".AA", "\u20ac39", ".AA"],
+    ["Save 40% today", ".....AAA......", "Save 50% today", ".....AAA......"], ["Save 40% today", ".....AAA......", "Get 50% off", "....AAA...."],
+    ["Save 40% today", ".....AAA......", "Today only: save 40% more", "."], ["Save 40%", ".....AAA", "Save 40% now", ".....AAA...."], ["Save 40%", ".....AAA", "Save up to half", ".....AAAAAAAAAA"],
+    ["Save 40% today", ".....AAA......", "Save today", ".........."], ["one two three", "....AAA.BBBBB", "two three one", "AAA.BBBBB...."], ["Hello world", "......AAAAA", "Goodbye cruel world", "..............AAAAA"],
+    ["Big\rsmall", "AAA......", "Huge\rtiny", "AAAA....."], ["Big\rsmall line", "AAA...........", "New big title\rsmall", "AAAAAAAAAAAAA......"], ["Big\r\rsmall", "AAA.......", "Huge\rnew\rtiny", "AAAA........."], ["go slow go fast", "........AA.....", "stop slow go fast", "..........AA....."],
+  ];
+  cases[8][3] = "Today only: save 40% more".replace(/./g, (_c, i) => (i >= 17 && i < 20 ? "A" : ".")); // the same word anywhere
+  const size = { ".": 50, A: 80, B: 30 };
+  for (const [text, style, next, want] of cases) {
+    const w = makeWorld(), id = ok(w.call("add_layer", { comp_id: 1, kind: "text", options: { text } })).id, layer = w.comp._layers.find((x) => x.id === id);
+    const ranges = [...style].map((s, start) => ({ start, end: start + 1, size: size[s], ...(s === "." ? {} : { color: [1, 0, 0] }) }));
+    ok(w.call("set_text", { layer_id: id, ranges }));
+    const r = ok(w.call("set_text", { layer_id: id, text: next })), got = layer.doc._chars.map((c) => Object.keys(size).find((k) => size[k] === c.fontSize));
+    // a space's own size does not show: compare the words
+    const words = (s) => [...s].map((c, i) => (/\s/.test(next[i]) ? " " : c)).join("");
+    assert.equal(words(got.join("")), words(want), `${text} to ${next}`);
+    assert.ok(layer.doc._chars.every((c) => (c.fontSize === 50) === (JSON.stringify(c.fillColor) === "[1,1,1]")), "colour goes with size");
+    const left = new Set(got).size > 1;
+    assert.equal(!!r.ranges, left, "the result shows the styling"); assert.equal(r.ranges_cleared, left ? undefined : true);
+    assert.deepEqual(plain(r.ranges ?? null), plain(ok(w.call("get_text", { layer_id: id })).ranges ?? null));
+  }
+  // paragraphs keep their layout, whatever their words
+  {
+    const w = makeWorld(), id = ok(w.call("add_layer", { comp_id: 1, kind: "text", options: { text: "Title here\rFirst line\rLast" } })).id, layer = w.comp._layers.find((x) => x.id === id);
+    const set = ok(w.call("set_text", { layer_id: id, ranges: [{ paragraph: 1, justification: "center", space_before: 20, left_indent: 10, size: 80 }] }));
+    assert.deepEqual(plain(set.ranges), [{ start: 11, end: 22, text: "First line\r", size: 80, justification: "center", left_indent: 10, space_before: 20 }], "paragraph fields are read back too");
+    const r = ok(w.call("set_text", { layer_id: id, text: "A new title\rSecond\rEnd" })), at = (i, k) => layer.doc._chars[i][k];
+    assert.deepEqual([at(0, "justification"), at(12, "justification"), at(12, "spaceBefore"), at(12, "startIndent"), at(12, "fontSize"), at(19, "justification"), at(19, "spaceBefore"), at(19, "fontSize")], [1, 2, 20, 10, 80, 1, 0, 50]);
+    assert.equal(r.skipped, undefined);
+  }
+  // whole-layer fields still reach every character, and ranges passed with the text are the only ones
+  const w = makeWorld(), id = ok(w.call("add_layer", { comp_id: 1, kind: "text", options: { text: "$49" } })).id, layer = w.comp._layers.find((x) => x.id === id);
+  ok(w.call("set_text", { layer_id: id, ranges: [{ start: 1, size: 80, color: [1, 0, 0] }] }));
+  ok(w.call("set_text", { layer_id: id, text: "$39", size: 60 })); assert.deepEqual(layer.doc._chars.map((c) => c.fontSize), [60, 60, 60]); assert.deepEqual(plain(layer.doc._chars[1].fillColor), [1, 0, 0]);
+  const r = ok(w.call("set_text", { layer_id: id, text: "$29", ranges: [{ start: 1, size: 90 }] }));
+  assert.deepEqual(plain(r.ranges), [{ start: 1, end: 3, text: "29", size: 90 }]); assert.equal(r.ranges_cleared, true); assert.deepEqual(plain(layer.doc._chars[1].fillColor), [1, 1, 1]);
+});
+
+t("set_text ranges fail before anything changes; new text without a styled part left reports ranges_cleared", () => {
   const w = makeWorld();
   const id = ok(w.call("add_layer", { comp_id: 1, kind: "text", options: { text: "one two" } })).id;
   const layer = w.comp._layers.find((x) => x.id === id);
@@ -433,9 +482,9 @@ t("set_text ranges fail before anything changes; new text reports ranges_cleared
   ok(w.call("set_text", { layer_id: id, ranges: [{ match: "two", size: 80 }] }));
   assert.equal(ok(w.call("set_text", { layer_id: id, text: "one two" })).ranges_cleared, undefined, "same text keeps part styling");
   assert.equal(layer.doc._chars[4].fontSize, 80);
-  const r = ok(w.call("set_text", { layer_id: id, text: "one three" }));
-  assert.equal(r.ranges_cleared, true);
-  assert.equal(layer.doc._chars[4].fontSize, 50, "new text takes the first character's style");
+  const r = ok(w.call("set_text", { layer_id: id, text: "one" }));
+  assert.equal(r.ranges_cleared, true); assert.equal(r.ranges, undefined);
+  assert.equal(layer.doc._chars[0].fontSize, 50);
   assert.equal(ok(w.call("set_text", { layer_id: id, text: "four" })).ranges_cleared, undefined, "nothing to clear");
 });
 
@@ -452,7 +501,7 @@ t("set_text paragraph ranges style one whole paragraph, paragraph fields include
   const w = makeWorld();
   const id = ok(w.call("add_layer", { comp_id: 1, kind: "text", options: { text: "One\rTwo two\rThree" } })).id;
   const r = ok(w.call("set_text", { layer_id: id, ranges: [{ paragraph: 1, justification: "center", space_before: 20, left_indent: 10, color: [1, 0, 0] }] }));
-  assert.deepEqual(plain(r.ranges), [{ start: 4, end: 12, text: "Two two\r" }]);
+  assert.deepEqual(plain(r.ranges), [{ start: 4, end: 12, text: "Two two\r", color: [1, 0, 0], justification: "center", left_indent: 10, space_before: 20 }]);
   const doc = w.comp._layers.find((x) => x.id === id).doc, ch = (i) => doc._chars[i];
   assert.deepEqual([ch(5).justification, ch(5).spaceBefore, ch(5).startIndent], [2, 20, 10]);
   assert.deepEqual([ch(0).justification, ch(13).spaceBefore], [1, 0], "the other paragraphs keep theirs");

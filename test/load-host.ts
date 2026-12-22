@@ -19,6 +19,7 @@ export function loadHost(ctx: Record<string, any>, exists: (p: string) => boolea
       if (!exists(String(p))) throw Object.assign(new Error("ENOENT: " + p), { code: "ENOENT" });
       return { isFile: () => true, isDirectory: () => false };
     },
+    readFileSync: (p: string) => fs.readFileSync(p, "utf8"), // test/compare/host-swap.ts reads another build's host.js
   };
   const mod = { exports: {} as Host };
   ctx.module = mod;

@@ -76,6 +76,12 @@ Done on the branch since: `host/` is modern JavaScript (ES2022, TypeScript 7 onl
 - Adobe's three gaps are unchanged. The mesh material group (`ADBE3D Para Mat Parade`) is still an empty `MaterialAssignmentPropertyGroup` proxy (no `property()`, no match name), so `add_layer` still adds its note. `doSceneEditDetection(SceneEditDetectionMode.MARKERS)` on a three-shot clip returns `[]` and adds no markers. `exportAsMotionGraphicsTemplate` returns false and leaves an empty folder named like the file.
 - The stable After Effects 2027 is now 27.0.1; whether it loads third-party UXP plugins (a Window > UXP Plugins menu) is still to be checked.
 
+### Carried over from `main` (2026-12-22)
+
+- Everything on `main` up to 2.28.2 and the work after it: smaller `get_project` / `get_comp` replies, `set_camera` / `set_light` / `set_3d` that change nothing when they fail, part styling kept on new text, hints on every error, the faster `find_effects`, and the evaluation and compare scripts. Left out: the CEP panel's own files.
+- Adapted here: new text also keeps paragraph styling (a UXP-only feature), the hint check reads the source itself (no TypeScript 5.9 on this branch), and `test/compare/run.ts` swaps `host.js` inside the plugin instead of loading ExtendScript.
+- `npm test` passes. The live tests have not been run on this merge yet: run them, and `test/compare/run.ts` once, in After Effects (Beta).
+
 ### Next steps
 
 1. When After Effects 27.1 is out: install with `bash scripts/install.sh` (Adobe's installer accepts the `.ccx`), check the panel under Window > UXP Plugins connects, that everything works with "Allow Scripts to Write Files and Access Network" off, and run the live tests there. Then release 3.0.0 (bump `package.json` and `uxp/plugin/manifest.json`).

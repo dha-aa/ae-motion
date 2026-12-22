@@ -188,7 +188,7 @@ C.set_item = function (a: Args["set_item"]) {
   if (has(a, "label")) it.label = a.label;
   if (a.folder === null) it.parentFolder = app.project.rootFolder;
   else if (has(a, "folder")) {
-    if (a.folder === a.item_id || (typeof a.folder === "string" && it instanceof FolderItem && it.name === a.folder && it.parentFolder === app.project.rootFolder)) fail("BAD_ARGS", "A folder cannot go inside itself");
+    if (a.folder === a.item_id || (typeof a.folder === "string" && it instanceof FolderItem && it.name === a.folder && it.parentFolder === app.project.rootFolder)) fail("BAD_ARGS", "A folder cannot go inside itself", "Pass another folder, or null for the top level");
     it.parentFolder = folderFor(a.folder);
   }
   interpret(it, a, skipped);

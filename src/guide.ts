@@ -214,7 +214,7 @@ const HOWTO = {
     "  add_layer {\"comp_id\":1,\"kind\":\"text\",\"options\":{\"text\":\"Fresh drops every Friday\",\"box_size\":[900,300],\"position\":[540,960],\"anchor\":\"center\",\"text_style\":{\"font\":\"Montserrat-Bold\",\"size\":96,\"color\":[1,1,1],\"justification\":\"center\"}}}",
     "- Fonts: a PostScript name from find_fonts (an unknown font is refused, so never guess one):",
     "  find_fonts {\"query\":\"montserrat bold\"}",
-    "- Change: set_text (only the fields passed change; skipped lists what After Effects refused). Part of the text: ranges, by match (every occurrence) or start / end character indexes (AE 24.3+). New text clears earlier ranges, so pass ranges in the same call:",
+    "- Change: set_text (only the fields passed change; skipped lists what After Effects refused). Part of the text: ranges, by match (every occurrence) or start / end character indexes (AE 24.3+). New text keeps the styled parts ($49 to $39 keeps a small $), unless ranges come with it; then only those apply:",
     "  set_text {\"layer_id\":7,\"text\":\"Save 40% today\",\"ranges\":[{\"match\":\"40%\",\"color\":[1,0.75,0.1],\"faux_bold\":true}]}",
     "- Read: get_text. Point text cannot become box text: add a new layer with box_size.",
     "- Animate: text_reveal (topic motion), or a text animator with add_property, then properties under the returned path + \"ADBE Text Animator Properties\" (ADBE Text Opacity, ADBE Text Position 3D, ADBE Text Fill Color) and a selector under path + \"ADBE Text Selectors\" (ADBE Text Selector):",
