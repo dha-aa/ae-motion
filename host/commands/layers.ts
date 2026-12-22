@@ -116,7 +116,7 @@ C.add_layer = function (a: Args["add_layer"]) {
   } else if (kind === "mesh") {
     if (comp.renderer !== MESH_RENDERER) {
       rendererWas = comp.renderer; comp.renderer = MESH_RENDERER;
-      if (comp.renderer !== MESH_RENDERER) fail("AE_ERROR", "After Effects kept the comp on " + comp.renderer + ", which draws no meshes");
+      if (comp.renderer !== MESH_RENDERER) fail("AE_ERROR", "After Effects kept the comp on " + comp.renderer + ", which draws no meshes", "Try set_comp renderer (an unknown name lists those installed), then add the mesh again");
     }
     l = comp.layers.addParametricMesh!(o.name || "Mesh", (ParametricMeshType as any)[MESH_TYPES[(o.mesh && o.mesh.type) || "cube"]]);
     setMeshMaterial(l, o.color, o.mesh || {});
@@ -239,7 +239,7 @@ C.link_layers = function (a: Args["link_layers"]) {
     seen[ids[i]] = true;
     l = getLayer(ids[i]);
     if (comp === null) comp = l.containingComp;
-    else if (l.containingComp.id !== comp!.id) fail("BAD_ARGS", "All layers must be in the same composition");
+    else if (l.containingComp.id !== comp!.id) needInComp(l, comp!, "layer_ids: layer");
     if (l.locked) fail("BAD_ARGS", "Layer " + l.name + " is locked", "Unlock it with set_layer locked: false");
     layers.push(l);
   }
@@ -247,7 +247,7 @@ C.link_layers = function (a: Args["link_layers"]) {
   if (byId) {
     par = getLayer(a.parent_id as number);
     if (par.containingComp.id !== comp!.id) fail("BAD_ARGS", "The parent is in a different composition", "Parent to a layer in the same comp (get_comp lists them)");
-    if (seen[par.id]) fail("BAD_ARGS", "A layer cannot be its own parent");
+    if (seen[par.id]) fail("BAD_ARGS", "A layer cannot be its own parent", "Leave the parent out of layer_ids");
     for (anc = par.parent; anc; anc = anc.parent) {
       if (seen[anc.id]) fail("BAD_ARGS", "That would link " + anc.name + " to its own child " + par.name, "Unlink the child first (link_layers parent_id null)");
     }
@@ -283,7 +283,7 @@ C.replace_source = function (a: Args["replace_source"]) {
   need(a, ["layer_id", "item_id"]);
   var l = getLayer(a.layer_id), it = getItem(a.item_id);
   if (!l.source || l instanceof TextLayer || l instanceof ShapeLayer) fail("BAD_ARGS", "Layer " + l.id + " has no source to replace (only footage, precomp, solid and null layers do)");
-  if (!(it instanceof FootageItem || it instanceof CompItem)) fail("BAD_ARGS", "Item " + it.id + " is not footage or a composition");
+  if (!(it instanceof FootageItem || it instanceof CompItem)) fail("BAD_ARGS", "Item " + it.id + " is not footage or a composition", "get_project with type: footage or comp lists what a layer can show");
   if (it === l.containingComp) fail("BAD_ARGS", "A comp cannot contain itself", "Pick another comp");
   try { l.replaceSource(it, a.fix_expressions !== false); }
   catch (e: any) { fail("BAD_ARGS", "After Effects refused the replacement: " + (e.message || e), "A precomp cannot contain the comp it is placed in"); }
@@ -321,8 +321,8 @@ C.reorder_layer = function (a: Args["reorder_layer"]) {
   if (n !== 1) fail("BAD_ARGS", "Pass exactly one of: to, index, before_layer_id, after_layer_id");
   if (has(a, "before_layer_id") || has(a, "after_layer_id")) {
     ref = getLayer(has(a, "before_layer_id") ? a.before_layer_id : a.after_layer_id);
-    if (ref.containingComp.id !== comp.id) fail("BAD_ARGS", "Reference layer is in a different comp");
-    if (ref.id === l.id) fail("BAD_ARGS", "Reference layer is the same layer");
+    needInComp(ref, comp, has(a, "before_layer_id") ? "before_layer_id" : "after_layer_id");
+    if (ref.id === l.id) fail("BAD_ARGS", "Reference layer is the same layer", "Pass another layer, or to: top / bottom / up / down");
     if (has(a, "before_layer_id")) l.moveBefore(ref); else l.moveAfter(ref);
   } else if (has(a, "index")) {
     if (a.index < 1 || a.index > comp.numLayers) fail("BAD_ARGS", "index must be 1 to " + comp.numLayers);

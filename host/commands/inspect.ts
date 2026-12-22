@@ -7,11 +7,14 @@
 // (26 comps of 10 layers) first leaves out the layers, then ends early: it is the first call every client makes, and
 // an error there cost a turn.
 var PROJECT_LAYERS_MAX = 300;
+// A comp with more layers than this (captions, say) gives only their number, unless it is the only comp on the page:
+// one such comp used to fill most of the reply, or push every other comp's layers out of it.
+var PROJECT_COMP_LAYERS_MAX = 100;
 // What one get_project or get_comp reply holds, in characters: under the server's 25,000 limit, with room for the
 // counts here and the update and guide notes the server adds.
 var LIST_ROOM = 23500;
 C.get_project = function (a?: Args["get_project"]) {
-  var p = app.project, page: _ItemClasses[] = [], items: Obj[] = [], i, j, it, ai = p.activeItem, o: Obj, info: Obj, n = 0, q, lim, off, total = 0, withLayers, room, lists: Obj[][] = [];
+  var p = app.project, page: _ItemClasses[] = [], items: Obj[] = [], i, j, it, ai = p.activeItem, o: Obj, info: Obj, n = 0, q, lim, off, total = 0, comps = 0, big: boolean[] = [], withLayers, room, lists: Obj[][] = [];
   a = a || {};
   q = a.name ? String(a.name).toLowerCase() : ""; lim = a.limit || 200; off = a.offset || 0;
   for (i = 1; i <= p.numItems; i++) {
@@ -20,7 +23,12 @@ C.get_project = function (a?: Args["get_project"]) {
     if (a.type && itemType(it) !== a.type) continue;
     if (n++ < off || page.length >= lim) continue;
     page.push(it);
-    if (it instanceof CompItem) total += it.numLayers;
+    if (it instanceof CompItem) comps++;
+  }
+  for (i = 0; i < page.length; i++) {
+    it = page[i];
+    big[i] = it instanceof CompItem && comps > 1 && it.numLayers > PROJECT_COMP_LAYERS_MAX;
+    if (it instanceof CompItem && !big[i]) total += it.numLayers;
   }
   o = {
     ae_version: app.version, project_path: p.file ? p.file.fsName : null, active_comp_id: (ai instanceof CompItem) ? ai.id : null,
@@ -28,20 +36,22 @@ C.get_project = function (a?: Args["get_project"]) {
   };
   room = LIST_ROOM - jsonSize(o);
   for (i = 0; i < page.length; i++) {
-    info = itemInfo(page[i]); room -= jsonSize(info) + 1;
+    info = itemInfo(page[i]);
+    if (big[i]) { info.num_layers = (page[i] as CompItem).numLayers; info.layers_listed = false; }
+    room -= jsonSize(info) + 1;
     if (room < 0 && items.length) break; // always at least one item, so paging moves on
     items.push(info);
   }
-  // all the layers or none, so layers_listed holds for the whole page
+  // all the other comps' layers or none, so layers_listed holds for the whole page
   withLayers = total <= PROJECT_LAYERS_MAX && items.length === page.length;
   for (i = 0; withLayers && i < items.length; i++) {
     it = page[i]; lists[i] = [];
-    if (!(it instanceof CompItem)) continue;
+    if (!(it instanceof CompItem) || big[i]) continue;
     room -= 12; // "layers":[],
     for (j = 1; j <= it.numLayers && room >= 0; j++) { info = layerBrief(it.layer(j) as AVLayer, it); room -= jsonSize(info) + 1; lists[i].push(info); }
     if (room < 0) withLayers = false;
   }
-  for (i = 0; withLayers && i < items.length; i++) { if (page[i] instanceof CompItem) items[i].layers = lists[i]; }
+  for (i = 0; withLayers && i < items.length; i++) { if (page[i] instanceof CompItem && !big[i]) items[i].layers = lists[i]; }
   o.layers_listed = withLayers;
   if (n !== items.length) { o.matched = n; if (off + items.length < n) o.next_offset = off + items.length; }
   return o;

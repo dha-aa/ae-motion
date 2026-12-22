@@ -225,6 +225,17 @@ t("reorder_layer covers to/index/before/after and validates input", () => {
   fails(w.call("reorder_layer", { layer_id: a.id, before_layer_id: a.id }), "BAD_ARGS");
 });
 
+t("a reference or marker layer in another comp is named, with both comps and a hint", () => {
+  const w = makeWorld(), c = w.comp("Main"), o = w.comp("Other"), a = w.layer(c, "a", 0, 1), far = w.layer(o, "far", 0, 1);
+  for (const [tool, args, arg] of [
+    ["reorder_layer", { layer_id: a.id, after_layer_id: far.id }, "after_layer_id"], ["align_to_markers", { layer_ids: [a.id], marker_layer_id: far.id }, "marker_layer_id"],
+    ["link_layers", { layer_ids: [a.id, far.id], new_null: {} }, "layer_ids: layer"],
+  ]) {
+    const r = w.call(tool, args); fails(r, "BAD_ARGS", tool);
+    assert.equal(r.error.message, `${arg} ${far.id} (far) is in comp ${o.id} (Other), not comp ${c.id} (Main)`); assert.match(r.error.hint, /get_comp/);
+  }
+});
+
 t("duplicate_layer makes offset copies", () => {
   const w = makeWorld(); const c = w.comp(); const a = w.layer(c, "a", 0, 2);
   const r = w.call("duplicate_layer", { layer_id: a.id, count: 2, name: "copy", offset_seconds: 1 }); ok(r);
@@ -264,10 +275,16 @@ t("get_project filters by name and type and pages with limit / offset", () => {
   r = w.call("get_project", { type: "comp", limit: 2, offset: 1 });
   assert.deepEqual(r.result.items.map((x) => x.name), ["Shot 1", "Shot 2"]); assert.equal(r.result.matched, 4); assert.equal(r.result.next_offset, 3); assert.equal(r.result.num_items, 5);
   r = w.call("get_project", { name: "LOGO" }); assert.deepEqual(r.result.items.map((x) => x.type), ["footage"]); assert.equal(r.result.matched, undefined);
-  // comps on the page carry their layers unless the page holds over 300; a smaller page brings them back
+  // comps on the page carry their layers; one of over 100 only their number, unless it is alone on the page
   w.layer(w.world.items[0], "bg", 0, 5);
   r = w.call("get_project", { type: "comp", limit: 1 }); assert.equal(r.result.layers_listed, true); assert.deepEqual(r.result.items[0].layers.map((l) => l.name), ["bg"]);
   for (let i = 0; i < 300; i++) w.layer(w.world.items[1], "l" + i, 0, 5);
+  r = w.call("get_project", { type: "comp" }); assert.equal(r.result.layers_listed, true); assert.equal(r.result.items[0].layers.length, 1);
+  assert.equal(r.result.items[1].layers, undefined); assert.equal(r.result.items[1].num_layers, 300); assert.equal(r.result.items[1].layers_listed, false); assert.equal(r.result.items[0].num_layers, undefined);
+  const captions = w.comp("Captions"); for (let i = 0; i < 120; i++) w.layer(captions, "c" + i, 0, 5);
+  r = w.call("get_project", { name: "captions" }); assert.equal(r.result.layers_listed, true); assert.equal(r.result.items[0].layers.length, 120);
+  // over 300 layers in comps of an ordinary size: none are listed; a smaller page brings them back
+  for (let k = 0; k < 4; k++) { const c = w.comp("Scene " + k); for (let i = 0; i < 90; i++) w.layer(c, "l" + i, 0, 5); }
   r = w.call("get_project", { type: "comp" }); assert.equal(r.result.layers_listed, false); assert.equal(r.result.items[0].layers, undefined);
   r = w.call("get_project", { type: "comp", limit: 1 }); assert.equal(r.result.layers_listed, true); assert.equal(r.result.items[0].layers.length, 1);
   ok(w.call("open_project", { new: true }));
