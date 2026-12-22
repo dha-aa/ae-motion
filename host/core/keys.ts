@@ -63,27 +63,7 @@ function coerce(prop: Prop, v: any): any {
   if (t === V.OneD && typeof v === "number") checkDropdownValue(prop, v);
   if (t === V.COLOR && v instanceof Array && v.length === 3) return rgba(v);
   if (typeof v === "number" && prop.matchName === "ADBE Audio Levels") return [v, v];
-  checkForm(prop, v);
   return v;
-}
-
-// A number for a one-number property, a list for the others, inside the property's range. After Effects refuses these
-// too, but only once the command is changing things and in words that do not say what the property takes.
-function checkForm(p: Prop, v: any): void {
-  var t = p.propertyValueType, V = PropertyValueType, n = t === V.OneD ? 1 : (t === V.TwoD || t === V.TwoD_SPATIAL ? 2 : (t === V.ThreeD || t === V.ThreeD_SPATIAL ? 3 : (t === V.COLOR ? 4 : 0)));
-  if (n === 1 && v instanceof Array) fail("BAD_ARGS", p.name + " takes one number, not " + JSON.stringify(v));
-  if (n > 1 && (!(v instanceof Array) || v.length < 2)) fail("BAD_ARGS", p.name + " takes " + (n === 4 ? "a color [r,g,b]" : (n === 3 ? "[x,y,z]" : "[x,y]")) + ", not " + JSON.stringify(v));
-  checkRange(p, v);
-}
-
-function checkRange(p: Prop, v: any): void {
-  var lo, hi;
-  if (typeof v !== "number") return;
-  lo = safe(function () { return p.hasMin === true ? p.minValue : undefined; });
-  hi = safe(function () { return p.hasMax === true ? p.maxValue : undefined; });
-  if ((lo !== undefined && v < lo) || (hi !== undefined && v > hi)) {
-    fail("BAD_ARGS", p.name + " cannot be " + v + ": it takes " + (hi === undefined ? lo + " or more" : (lo === undefined ? hi + " or less" : lo + " to " + hi)));
-  }
 }
 
 // ---------- springs ----------
@@ -292,56 +272,13 @@ function easeList(arr: KeyframeEase[]): { speed: number; influence: number }[] {
 
 // Set a static value (time null/undefined) or a keyframe at time.
 function setAt(p: Prop, v: any, t?: number | null): void {
-  needSettable(p, v, t);
-  if (t !== null && t !== undefined) p.setValueAtTime(t, v);
-  else p.setValue(v);
-}
-
-/** A value to give a property with setAt. */
-type PropSet = { p: Prop; v: any };
-
-// Run fn; if it fails, take back what it changed: fn adds to undo how to restore each thing just before changing it.
-// Checking everything first is not enough for cameras, lights and 3D layers: After Effects hides (and refuses to set)
-// properties depending on others, such as a light's falloff distance until its falloff is on.
-function allOrNothing(fn: (undo: (() => void)[]) => void): void {
-  var undo: (() => void)[] = [], i;
-  try { fn(undo); } catch (e) {
-    for (i = undo.length - 1; i >= 0; i--) safe(undo[i]);
-    throw e;
-  }
-}
-
-// How to put p back as it is now, after setAt(p, .., t). Removing the only key leaves that key's value, so the value
-// from before is set again.
-function undoSet(p: Prop, t: number | null): () => void {
-  var n = p.numKeys, i: number, old: any;
-  if (n === 0) {
-    old = p.valueAtTime(0, true); // its own value, under any expression
-    return function () { while (p.numKeys) p.removeKey(p.numKeys); p.setValue(old); };
-  }
-  if (t === null) return function () {}; // setAt refuses an animated property without a time
-  i = p.nearestKeyIndex(t);
-  if (Math.abs(p.keyTime(i) - t) < EPS) { old = p.keyValue(i); return function () { p.setValueAtKey(i, old); }; }
-  return function () { if (p.numKeys > n) p.removeKey(p.nearestKeyIndex(t)); };
-}
-
-// Set every value in a change made with allOrNothing. hint says when After Effects has these properties.
-function setAll(sets: PropSet[], t: number | null, undo: (() => void)[], hint: string): void {
-  var i, p;
-  for (i = 0; i < sets.length; i++) {
-    p = sets[i].p;
-    needSettable(p, sets[i].v, t);
-    undo.push(undoSet(p, t));
-    try { setAt(p, sets[i].v, t); } catch (e: any) { fail("BAD_ARGS", "After Effects cannot set " + p.name + " here: " + String(e.message || e), hint); }
-  }
-}
-
-// Fail if setAt could not give p this value. The range is checked too: After Effects refuses a number outside it.
-function needSettable(p: Prop, v: any, t?: number | null): void {
   if (t !== null && t !== undefined) {
     if (!p.canVaryOverTime) fail("BAD_ARGS", "Property is not keyframable", "Set it with set_property (no time); list_properties shows which properties take keys");
-  } else if (p.numKeys > 0) fail("BAD_ARGS", "Property is animated; pass time to set a keyframe", "Use camera_move or set_keyframes to change animation");
-  checkRange(p, v);
+    p.setValueAtTime(t, v);
+  } else {
+    if (p.numKeys > 0) fail("BAD_ARGS", "Property is animated; pass time to set a keyframe", "Use camera_move or set_keyframes to change animation");
+    p.setValue(v);
+  }
 }
 
 function clearKeysBetween(p: Prop, t0: number, t1: number): void {

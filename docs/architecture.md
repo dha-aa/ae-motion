@@ -45,7 +45,7 @@ host/                       TypeScript compiled to ES5 for ExtendScript, one clo
   json.jsx                  JSON polyfill (ExtendScript has none)
   args.d.ts                 GENERATED: each command's argument types, from the server's tool schemas
   env.d.ts                  declarations: the command table, newer AE APIs, HostArgs
-  core/                     shared helpers: util, lookup, describe, keys, rollback, shapes, timing, vector, scene3d, layout
+  core/                     shared helpers: util, lookup, describe, keys, shapes, timing, vector, scene3d, layout
   commands/                 C.<command> implementations, one file per tool group (mirrors src/tools/)
   dispatch.ts               AEM.dispatch(): parse, undo group, run, serialise errors
 
@@ -102,8 +102,8 @@ The panel writes it when its HTTP server starts (port 47670, or the next free po
 ## Undo and failure semantics
 
 - Each mutating command is wrapped in `app.beginUndoGroup("MCP: <cmd>")` / `endUndoGroup()`, so one tool call is one undo step. The read-only list is `READONLY` in `host/dispatch.ts`.
-- Commands validate what they can before changing anything. What only After Effects can refuse is put back: a command changes attributes with `put`, properties after `keepProp`, and new layers or folders after `dropOnFail` / `onFail` (`host/core/rollback.ts`), and `host/dispatch.ts` runs those in reverse when the command throws, inside the same undo group. A failed call changes nothing.
-- Errors raised with `fail(code, message, hint)` in ExtendScript keep their code. After Effects' own refusals become `AE_ERROR` with a hint for the common ones (`AE_HINTS` in `host/dispatch.ts`); anything else is an `AE_ERROR` with the ExtendScript line number in the hint (a line of `panel/host/host.jsx`; the `// ---- host/<file> ----` banners map it back to a source file).
+- Commands validate what they can before changing anything; a command that fails partway leaves its partial state inside its undo group.
+- Errors raised with `fail(code, message, hint)` in ExtendScript keep their code. Anything else becomes `AE_ERROR`, with the ExtendScript line number in the hint (a line of `panel/host/host.jsx`; the `// ---- host/<file> ----` banners map it back to a source file).
 - Transport problems never throw in the server: `HttpBridge` returns `BRIDGE_DOWN` (no bridge file, refused connection, stale token) or `TIMEOUT` (default 30 s). The panel drops a queued command once its request is closed, so a command that timed out while waiting never runs late; one already running can't be stopped and finishes. The panel says it does this with `drops: true` in the bridge file. On a timeout `HttpBridge` works out which of the two happened and says so in the error: if a command it sent earlier is still unanswered, this one was waiting behind it (dropped); otherwise it asks `/health`, and no answer within 2 s means After Effects is still busy, probably with this command (the panel can't answer anything while ExtendScript runs).
 
 ## Security model

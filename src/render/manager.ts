@@ -30,8 +30,6 @@ const MAX_ERRORS = 5;
 const GPU_HINT = "After Effects ran out of GPU memory: frames after the failure render black and the audio can drop out. Render again with software: true (Mercury Software Only; slower, no GPU limit)";
 const ERROR_HINT = "aerender logged errors while rendering: check the frames they mention (an effect over its limits renders wrong, e.g. Motion Tile over 30000 px)";
 
-const NO_FRAMES_HINT = "aerender stopped before the first frame: fix what the error names, then render again";
-
 /** Frames whose times give the render speed (the recent ones: heavy scenes slow it down). */
 const SPEED_SAMPLES = 120;
 
@@ -165,11 +163,7 @@ export class RenderManager {
     fs.mkdirSync(path.dirname(out), { recursive: true });
     this.prune();
 
-    // the templates the caller named are checked in After Effects first (ours, below, come with every installation)
-    const prep = await this.bridge.run("prepare_render", {
-      comp_id: a.comp_id, ...(a.software === undefined ? {} : { software: a.software }),
-      ...(a.om_template ? { om_template: a.om_template } : {}), ...(a.rs_template ? { rs_template: a.rs_template } : {}),
-    });
+    const prep = await this.bridge.run("prepare_render", { comp_id: a.comp_id, ...(a.software === undefined ? {} : { software: a.software }) });
     if (!prep.ok) throw new AeToolError(prep.error.code, prep.error.message, prep.error.hint);
     const { project_path, comp_name, total_frames, aerender_dir, frame_rate, display_start_frame } = prep.result as PreparedRender;
 
@@ -221,7 +215,7 @@ export class RenderManager {
     if (j.check) out.check = j.check;
     if (j.errors.length) {
       out.errors = j.errors;
-      out.hint = j.gpuFailure ? GPU_HINT : j.frames === 0 ? NO_FRAMES_HINT : ERROR_HINT;
+      out.hint = j.gpuFailure ? GPU_HINT : ERROR_HINT;
     }
     if (actual !== j.output) {
       out.requested_path = j.output;
@@ -287,8 +281,7 @@ export class RenderManager {
       if (job.state === "canceled") { job.finishedAt = Date.now(); return; }
       if (signal) job.log.push(`aerender was terminated by ${signal}`);
       // a GPU failure leaves black frames behind an exit code of 0
-      // and one that only logged an error (a comp or template it cannot find) wrote no file to wait for
-      if (code !== 0 || job.gpuFailure || (job.frames === 0 && job.errors.length > 0)) { job.state = "failed"; job.finishedAt = Date.now(); return; }
+      if (code !== 0 || job.gpuFailure) { job.state = "failed"; job.finishedAt = Date.now(); return; }
       // finish reads and removes files: whatever it throws fails the job. Unhandled, it left the job "running" for
       // ever and, as an unhandled rejection, stopped the server.
       this.finish(job).catch((e: unknown) => {

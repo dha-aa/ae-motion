@@ -2,6 +2,11 @@
 
 All notable changes. Versions follow [semantic versioning](https://semver.org); each release is a git tag `vX.Y.Z`, which is what the update check looks for.
 
+## 2.28.4 — 2026-12-23
+
+### Changed
+- Back to 2.28.2: the tools, their replies and the server work exactly as they did in that release. Every change in 2.28.3 is taken out, its fixes included, so the problems listed under 2.28.3 can happen again. The version number goes up because installed copies only update to a higher one.
+
 ## 2.28.3 — 2026-12-22
 
 ### Fixed

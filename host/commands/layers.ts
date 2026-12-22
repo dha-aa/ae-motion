@@ -60,34 +60,11 @@ function setMeshMaterial(l: AVLayer, color: number[] | undefined, mesh: NonNulla
   else if (mesh.emission) mat.property("ADBE3D Emission Intensity").setValue(100);
 }
 
-// The add_layer options each kind uses, besides ALL_KINDS. One that does nothing for a kind is an error: it used to be
-// dropped without a word (a text on a solid, a color on a text layer), and the result looked like success.
-var KIND_OPTS: { [kind: string]: string } = {
-  solid: "color size fit", adjustment: "color size fit", text: "text box_size text_style", shape: "shape fit_to", "null": "",
-  footage: "item_id fit source_in", precomp: "item_id fit source_in", camera: "center", light: "center light_type color", mesh: "color mesh"
-};
-var ALL_KINDS = "name duration start in out position three_d anchor stretch";
-var OPT_ELSEWHERE: { [opt: string]: string } = {
-  color: "text: text_style.fill; shape: shape.fill", size: "text: text_style.size; shape: shape.size; footage: fit, or set_property scale",
-  center: "Use position", text: "Use kind: text", item_id: "Use kind: footage or precomp", shape: "Use kind: shape", box_size: "Use kind: text",
-  fit: "Set scale with set_property, or size the shape", fit_to: "Use kind: shape", light_type: "Use kind: light", source_in: "Only footage and precomps have a source time: use in and out"
-};
-
-function checkKindOpts(kind: string, o: Obj): void {
-  var ok = " " + ALL_KINDS + " " + KIND_OPTS[kind] + " ", k, bad: string[] = [], where: string[] = [];
-  for (k in o) {
-    if (!o.hasOwnProperty(k) || !has(o, k) || ok.indexOf(" " + k + " ") !== -1) continue;
-    bad.push(k); if (OPT_ELSEWHERE[k]) where.push(k + ": " + OPT_ELSEWHERE[k]);
-  }
-  if (bad.length) fail("BAD_ARGS", bad.join(", ") + (bad.length > 1 ? " do" : " does") + " nothing for a " + kind + " layer", where.join(". "));
-}
-
 C.add_layer = function (a: Args["add_layer"]) {
   need(a, ["comp_id", "kind"]);
-  var comp = getComp(a.comp_id), o = a.options || {}, kind = a.kind,
+  var comp = getComp(a.comp_id), o = a.options || {}, kind = a.kind, dur = has(o, "duration") ? o.duration : comp.duration,
     center = o.center || [comp.width / 2, comp.height / 2], l, item, col, size, lt, styled = null, styleArgs: Obj, k, kept, out, fit: AVLayer | null = null,
     src: AVItem, sw: number, fitScale: number | null = null, rendererWas: string | null = null;
-  if (KIND_OPTS[kind] === undefined) fail("BAD_ARGS", "Unknown layer kind: " + kind);
   if (o.text_style && kind !== "text") fail("BAD_ARGS", "text_style is for text layers", "Use kind: text, or leave text_style out");
   if (o.mesh && kind !== "mesh") fail("BAD_ARGS", "mesh is for mesh layers", "Use kind: mesh, or leave mesh out");
   if (kind === "mesh") checkMesh(comp, o);
@@ -102,9 +79,7 @@ C.add_layer = function (a: Args["add_layer"]) {
     if (o.fit !== "cover" && o.fit !== "contain") fail("BAD_ARGS", "fit must be cover or contain", "cover fills the frame (edges cropped); contain shows the whole source");
     if (" footage precomp solid adjustment ".indexOf(" " + kind + " ") === -1) fail("BAD_ARGS", "fit is for footage, precomp and solid layers", "Text and shapes: set scale, or size the shape");
   }
-  checkKindOpts(kind, o);
   if (has(o, "stretch") && !o.stretch) fail("BAD_ARGS", "stretch cannot be 0", "100 is normal speed, 200 half speed, -100 reversed");
-  if (has(o, "duration") && has(o, "out")) fail("BAD_ARGS", "Pass duration or out, not both", "duration counts from the in point");
   if (has(o, "source_in")) {
     if (!has(o, "in")) fail("BAD_ARGS", "source_in needs in: the comp time where that source time shows", "Add in (comp seconds), e.g. in: 0, source_in: 12 shows the source from 12 s at the comp's start");
     if (has(o, "start")) fail("BAD_ARGS", "Pass start or source_in, not both", "source_in sets start for you");
@@ -120,15 +95,15 @@ C.add_layer = function (a: Args["add_layer"]) {
   }
   if (kind === "solid" || kind === "adjustment") {
     col = o.color || [1, 1, 1]; size = o.size || [comp.width, comp.height];
-    l = comp.layers.addSolid([col[0], col[1], col[2]], o.name || (kind === "solid" ? "Solid" : "Adjustment Layer"), size[0], size[1], 1);
+    l = comp.layers.addSolid([col[0], col[1], col[2]], o.name || (kind === "solid" ? "Solid" : "Adjustment Layer"), size[0], size[1], 1, dur);
     if (kind === "adjustment") l.adjustmentLayer = true;
   } else if (kind === "text") {
     l = o.box_size ? comp.layers.addBoxText([o.box_size[0], o.box_size[1]], has(o, "text") ? o.text : "Text") : comp.layers.addText(has(o, "text") ? o.text : "Text");
   } else if (kind === "shape") {
-    l = comp.layers.addShape(); l.name = "Shape Layer"; dropOnFail(l);
+    l = comp.layers.addShape(); l.name = "Shape Layer";
     if (o.shape) addShapeContent(l, o.shape);
   } else if (kind === "null") {
-    l = comp.layers.addNull(comp.duration);
+    l = comp.layers.addNull(dur);
   } else if (kind === "footage" || kind === "precomp") {
     l = comp.layers.add(item as AVItem);
   } else if (kind === "camera") {
@@ -138,16 +113,15 @@ C.add_layer = function (a: Args["add_layer"]) {
     l = comp.layers.addLight(o.name || "Light 1", [center[0], center[1]]);
     centerLayer(l, center);
     if (lt) l.lightType = (LightType as any)[lt];
-    if (o.color) { dropOnFail(l); (l as any).property("ADBE Light Options Group").property("ADBE Light Color").setValue(rgba(o.color)); }
   } else if (kind === "mesh") {
     if (comp.renderer !== MESH_RENDERER) {
-      rendererWas = comp.renderer; put(comp, "renderer", MESH_RENDERER);
-      if (comp.renderer !== MESH_RENDERER) fail("AE_ERROR", "After Effects kept the comp on " + comp.renderer + ", which draws no meshes", "Try set_comp renderer (an unknown name lists those installed), then add the mesh again");
+      rendererWas = comp.renderer; comp.renderer = MESH_RENDERER;
+      if (comp.renderer !== MESH_RENDERER) fail("AE_ERROR", "After Effects kept the comp on " + comp.renderer + ", which draws no meshes");
     }
     l = comp.layers.addParametricMesh!(o.name || "Mesh", (ParametricMeshType as any)[MESH_TYPES[(o.mesh && o.mesh.type) || "cube"]]);
     setMeshMaterial(l, o.color, o.mesh || {});
+    if (has(o, "duration")) l.outPoint = l.inPoint + o.duration!;
   } else { fail("BAD_ARGS", "Unknown layer kind: " + kind); }
-  if (kind !== "shape") dropOnFail(l);
   if (o.name) l.name = o.name;
   if (has(o, "three_d")) (l as AVLayer).threeDLayer = o.three_d;
   // fit: scale so the source covers (no gaps, edges cropped) or fits inside (whole picture) the comp frame
@@ -176,16 +150,14 @@ C.add_layer = function (a: Args["add_layer"]) {
   if (fit) fitToLayer(l as AVLayer, fit, o.fit_to!.padding);
   if (o.anchor) C.set_anchor({ layer_id: l.id, anchor: o.anchor, keep_position: fit !== null });
   if (has(o, "position") && !fit) setLayerPosition(l, o.position);
-  if (fit && !has(o, "in") && !has(o, "out") && !has(o, "start")) { l.startTime = fit.startTime; setIn(l, inOf(fit)); setOut(l, outOf(fit)); }
+  if (fit && !has(o, "in") && !has(o, "out") && !has(o, "start")) { l.startTime = fit.startTime; setIn(l, fit.inPoint); l.outPoint = fit.outPoint; }
   // stretch first: it rescales the layer's span around its start time. source_in then places the start so the
   // source time source_in shows at the in point (source time = (comp time - start) * 100 / stretch).
-  if (has(o, "stretch")) setStretch(l, o.stretch!);
+  if (has(o, "stretch")) (l as AVLayer).stretch = o.stretch!;
   if (has(o, "source_in")) l.startTime = o["in"]! - o.source_in! * (has(o, "stretch") ? o.stretch! : 100) / 100;
-  if (has(o, "start")) setStart(l, o.start);
+  if (has(o, "start")) l.startTime = o.start;
   if (has(o, "in")) setIn(l, o["in"]);
-  if (has(o, "out")) setOut(l, o.out);
-  if (has(o, "duration")) setOut(l, inOf(l) + o.duration!); // After Effects ignores the duration addSolid takes
-  checkSpan(l);
+  if (has(o, "out")) l.outPoint = o.out;
   out = layerRef(l);
   if (fitScale !== null) out.scale = Math.round(fitScale * 1000) / 1000;
   if (styled && styled.skipped) out.skipped = styled.skipped;
@@ -193,55 +165,15 @@ C.add_layer = function (a: Args["add_layer"]) {
   return out;
 };
 
-// Time stretch. After Effects reverses a layer around its start time, which leaves it before that time (a clip at the
-// comp's start went to -4..0 s, off the timeline): it is moved back so it plays over the same seconds.
-function setStretch(l: Layer, pct: number): void {
-  var from = inOf(l);
-  l.stretch = pct;
-  if (pct < 0) placeReversed(l, from);
-}
-
-// Move a reversed layer so that it appears at t (its startTime is the source's first frame, which it ends on).
-function placeReversed(l: Layer, t: number): void {
-  var c = l.containingComp, b: number, e: number;
-  l.startTime = l.startTime + t - inOf(l);
-  b = snapT(c, inOf(l)); e = snapT(c, outOf(l)); // After Effects leaves both a fraction of a frame off
-  setIn(l, b); setOut(l, e);
-}
-
-// start in add_layer and set_layer: where the layer's time 0 is; for a reversed layer, where it appears.
-function setStart(l: Layer, t: number): void { if (l.stretch < 0) placeReversed(l, t); else l.startTime = t; }
-
-// A layer that would end before it starts shows nothing.
-function checkSpan(l: Layer): void {
-  var back = l.stretch < 0, from = back ? l.outPoint : l.inPoint, to = back ? l.inPoint : l.outPoint; // reversed: After Effects swaps the two
-  if (to <= from + EPS) fail("BAD_ARGS", "The layer would end (" + to + " s) before it starts (" + from + " s)", "Pass an out later than in");
-}
-
-// What cameras and lights do not have (After Effects took these without an error and did nothing).
-var AV_ONLY = ["blend_mode", "three_d", "motion_blur", "time_remap", "frame_blending", "quality", "sampling", "collapse", "guide", "adjustment", "effects", "audio", "preserve_transparency"];
-
 C.set_layer = function (a: Args["set_layer"]) {
   need(a, ["layer_id"]);
-  var l = getLayer(a.layer_id), par, bm, fd, len, replaced = 0, res: Obj, i, bad: string[] = [], was: number[], anc: Layer | null;
+  var l = getLayer(a.layer_id), par, bm, fd, len, replaced = 0, res: Obj;
   // validate before changing anything
   if (has(a, "blend_mode")) {
     bm = (BlendingMode as any)[String(a.blend_mode).toUpperCase().replace(/ /g, "_")];
     if (bm === undefined) fail("BAD_ARGS", "Unknown blend mode: " + a.blend_mode, "Use an After Effects BlendingMode name, e.g. NORMAL, ADD, SCREEN, MULTIPLY, OVERLAY, SOFT_LIGHT, HARD_LIGHT, LIGHTEN, DARKEN, DIFFERENCE, COLOR_DODGE, COLOR_BURN, LINEAR_DODGE, HUE, SATURATION, COLOR, LUMINOSITY");
   }
-  if (has(a, "parent_id")) {
-    par = getLayer(a.parent_id); needInComp(par, l.containingComp, "parent_id"); // from another comp, After Effects ignored it
-    for (anc = par; anc; anc = anc.parent) if (anc.id === l.id) fail("BAD_ARGS", par.id === l.id ? "A layer cannot be its own parent" : "That would parent the layer to its own child " + par.name, "Pick another parent (get_comp shows parent_id), or unparent the child first");
-  }
-  if (l instanceof CameraLayer || l instanceof LightLayer) {
-    for (i = 0; i < AV_ONLY.length; i++) if (has(a as Obj, AV_ONLY[i])) bad.push(AV_ONLY[i]);
-    if (bad.length) fail("BAD_ARGS", "Cameras and lights have no " + bad.join(", "), "set_camera and set_light have their settings");
-  }
-  if (l.locked && a.locked !== false) {
-    // only the switches After Effects still changes on a locked layer
-    for (i in a) if (a.hasOwnProperty(i) && has(a as Obj, i) && " layer_id locked enabled solo shy label audio motion_blur ".indexOf(" " + i + " ") === -1) fail("BAD_ARGS", "Layer " + l.id + " (" + l.name + ") is locked", "Add locked: false to this call");
-  }
-  if (a.solo === true && (has(a, "enabled") ? !a.enabled : !l.enabled)) fail("BAD_ARGS", "A hidden layer cannot be soloed", "Add enabled: true");
+  if (has(a, "parent_id")) par = getLayer(a.parent_id);
   if (has(a, "auto_orient") && a.auto_orient !== "path" && a.auto_orient !== "off") fail("BAD_ARGS", "auto_orient must be path or off");
   if (has(a, "auto_orient") && (l instanceof CameraLayer || l instanceof LightLayer)) fail("BAD_ARGS", "For cameras and lights use set_camera two_node / point_of_interest");
   if (has(a, "frame_blending") && !FRAMEBLEND[a.frame_blending]) fail("BAD_ARGS", "frame_blending must be off, frame_mix or pixel_motion");
@@ -249,57 +181,44 @@ C.set_layer = function (a: Args["set_layer"]) {
   if (has(a, "sampling") && a.sampling !== "bilinear" && a.sampling !== "bicubic") fail("BAD_ARGS", "sampling must be bilinear or bicubic");
   if ((has(a, "solid_color") || has(a, "solid_size")) && !(l.source && l.source.mainSource instanceof SolidSource)) fail("BAD_ARGS", "solid_color and solid_size need a solid (or adjustment / null) layer");
   if (a.audio_fade) { needAudio(l); if (!has(a.audio_fade, "in") && !has(a.audio_fade, "out")) fail("BAD_ARGS", "audio_fade needs in and/or out (seconds)"); }
-  if (has(a, "time_remap") && !l.canSetTimeRemapEnabled) fail("BAD_ARGS", "This layer cannot use time remapping", "Only footage and precomp layers can be time-remapped");
-  if (has(a, "stretch") && !a.stretch) fail("BAD_ARGS", "stretch cannot be 0", "100 is normal speed, 200 half speed, -100 reversed");
   // unlock first and lock last, so the other edits in the same call can be applied
-  if (a.locked === false) put(l, "locked", false);
-  if (has(a, "name")) put(l, "name", a.name);
-  // timing
-  if (has(a, "stretch") || has(a, "start") || has(a, "in") || has(a, "out")) {
-    was = [l.stretch, l.startTime, l.inPoint, l.outPoint];
-    onFail(function () { l.stretch = was[0]; l.startTime = was[1]; l.inPoint = was[2]; l.outPoint = was[3]; });
-    if (has(a, "stretch")) setStretch(l, a.stretch);
-    if (has(a, "start")) setStart(l, a.start);
-    if (has(a, "in")) setIn(l, a["in"]);
-    if (has(a, "out")) setOut(l, a.out);
-    checkSpan(l);
-  }
-  if (a.audio_fade) {
-    fd = a.audio_fade; len = outOf(l) - inOf(l);
-    if ((fd["in"] || 0) + (fd.out || 0) > len + EPS) fail("BAD_ARGS", "audio_fade in + out (" + ((fd["in"] || 0) + (fd.out || 0)) + " s) is longer than the layer (" + len + " s)", "Shorten the fades, or lengthen the layer (set_layer out)");
-  }
-  // solo needs a visible layer: show it before, hide it after
-  if (a.enabled === true) put(l, "enabled", true);
-  if (has(a, "solo") && l.solo !== a.solo) put(l, "solo", a.solo);
-  if (a.enabled === false) put(l, "enabled", false);
-  if (has(a, "three_d")) put(l, "threeDLayer", a.three_d);
-  if (has(a, "shy")) put(l, "shy", a.shy);
-  if (has(a, "label")) put(l, "label", a.label);
-  if (has(a, "motion_blur")) put(l, "motionBlur", a.motion_blur);
-  if (has(a, "time_remap")) put(l, "timeRemapEnabled", a.time_remap);
+  if (a.locked === false) l.locked = false;
+  if (has(a, "name")) l.name = a.name;
+  if (has(a, "stretch")) { if (!a.stretch) fail("BAD_ARGS", "stretch cannot be 0", "100 is normal speed, 200 half speed, -100 reversed"); l.stretch = a.stretch; }
+  if (has(a, "three_d")) l.threeDLayer = a.three_d;
+  if (has(a, "shy")) l.shy = a.shy;
+  if (has(a, "solo")) l.solo = a.solo;
+  if (has(a, "label")) l.label = a.label;
+  if (has(a, "motion_blur")) l.motionBlur = a.motion_blur;
+  if (has(a, "time_remap")) { if (!l.canSetTimeRemapEnabled) fail("BAD_ARGS", "This layer cannot use time remapping", "Only footage and precomp layers can be time-remapped"); l.timeRemapEnabled = a.time_remap; }
+  if (has(a, "start")) l.startTime = a.start;
+  if (has(a, "in")) setIn(l, a["in"]);
+  if (has(a, "out")) l.outPoint = a.out;
+  if (has(a, "enabled")) l.enabled = a.enabled;
   // separated position is addressed as x_position / y_position / z_position (ADBE Position_0/1/2)
-  if (has(a, "separate_dimensions")) put(tp(l, "ADBE Position"), "dimensionsSeparated", a.separate_dimensions);
-  if (has(a, "frame_blending")) putOr(l, "frameBlendingType", (FrameBlendingType as any)[FRAMEBLEND[a.frame_blending]], "This layer has no frame blending (only footage and precomp layers do)");
-  if (has(a, "quality")) put(l, "quality", (LayerQuality as any)[QUALITY[a.quality]]);
+  if (has(a, "separate_dimensions")) tp(l, "ADBE Position").dimensionsSeparated = a.separate_dimensions;
+  if (has(a, "frame_blending")) { try { l.frameBlendingType = (FrameBlendingType as any)[FRAMEBLEND[a.frame_blending]]; } catch (e1) { fail("BAD_ARGS", "This layer has no frame blending (only footage and precomp layers do)"); } }
+  if (has(a, "quality")) l.quality = (LayerQuality as any)[QUALITY[a.quality]];
   // bicubic keeps scaled-up images and screenshots sharp (bilinear softens text in them)
-  if (has(a, "sampling")) putOr(l, "samplingQuality", a.sampling === "bicubic" ? LayerSamplingQuality.BICUBIC : LayerSamplingQuality.BILINEAR, "This layer has no sampling quality (only footage, precomp and solid layers do)");
-  if (has(a, "collapse")) putOr(l, "collapseTransformation", a.collapse, "This layer cannot collapse transformations (only precomp and vector layers can)");
-  if (has(a, "guide")) put(l, "guideLayer", a.guide);
-  if (has(a, "adjustment")) put(l, "adjustmentLayer", a.adjustment);
-  if (has(a, "effects")) put(l, "effectsActive", a.effects);
-  if (has(a, "audio")) putOr(l, "audioEnabled", a.audio, "This layer has no audio", "Only footage and precomp layers with sound have audio");
-  if (has(a, "preserve_transparency")) put(l, "preserveTransparency", a.preserve_transparency);
+  if (has(a, "sampling")) { try { l.samplingQuality = a.sampling === "bicubic" ? LayerSamplingQuality.BICUBIC : LayerSamplingQuality.BILINEAR; } catch (e3) { fail("BAD_ARGS", "This layer has no sampling quality (only footage, precomp and solid layers do)"); } }
+  if (has(a, "collapse")) { try { l.collapseTransformation = a.collapse; } catch (e2) { fail("BAD_ARGS", "This layer cannot collapse transformations (only precomp and vector layers can)"); } }
+  if (has(a, "guide")) l.guideLayer = a.guide;
+  if (has(a, "adjustment")) l.adjustmentLayer = a.adjustment;
+  if (has(a, "effects")) l.effectsActive = a.effects;
+  if (has(a, "audio")) { try { l.audioEnabled = a.audio; } catch (e3) { fail("BAD_ARGS", "This layer has no audio", "Only footage and precomp layers with sound have audio"); } }
+  if (has(a, "preserve_transparency")) l.preserveTransparency = a.preserve_transparency;
   // a solid's color and size live on its source item, so every layer using that solid changes
-  if (has(a, "solid_color")) put(l.source.mainSource, "color", [a.solid_color[0], a.solid_color[1], a.solid_color[2]]);
-  if (has(a, "solid_size")) { put(l.source, "width", a.solid_size[0]); put(l.source, "height", a.solid_size[1]); }
-  if (has(a, "auto_orient")) put(l, "autoOrient", a.auto_orient === "path" ? AutoOrientType.ALONG_PATH : AutoOrientType.NO_AUTO_ORIENT);
-  if (bm !== undefined) put(l, "blendingMode", bm);
+  if (has(a, "solid_color")) l.source.mainSource.color = [a.solid_color[0], a.solid_color[1], a.solid_color[2]];
+  if (has(a, "solid_size")) { l.source.width = a.solid_size[0]; l.source.height = a.solid_size[1]; }
+  if (has(a, "auto_orient")) l.autoOrient = a.auto_orient === "path" ? AutoOrientType.ALONG_PATH : AutoOrientType.NO_AUTO_ORIENT;
+  if (bm !== undefined) l.blendingMode = bm;
   if (a.parent_id === null) l.parent = null; else if (par) l.parent = par;
   // fades last, on the final in / out points
   if (a.audio_fade) {
-    fd = a.audio_fade;
-    if (has(fd, "in") && fd["in"]! > 0) replaced += audioFade(l as AVLayer, inOf(l), fd["in"]!, false);
-    if (has(fd, "out") && fd.out! > 0) replaced += audioFade(l as AVLayer, outOf(l) - fd.out!, fd.out!, true);
+    fd = a.audio_fade; len = l.outPoint - l.inPoint;
+    if ((has(fd, "in") ? fd["in"]! : 0) + (has(fd, "out") ? fd.out! : 0) > len + EPS) fail("BAD_ARGS", "audio_fade in + out (" + ((fd["in"] || 0) + (fd.out || 0)) + " s) is longer than the layer (" + len + " s)", "Shorten the fades, or lengthen the layer (set_layer out)");
+    if (has(fd, "in") && fd["in"]! > 0) replaced += audioFade(l as AVLayer, l.inPoint, fd["in"]!, false);
+    if (has(fd, "out") && fd.out! > 0) replaced += audioFade(l as AVLayer, l.outPoint - fd.out!, fd.out!, true);
   }
   if (a.locked === true) l.locked = true;
   res = layerFieldsSet(l, a);
@@ -320,7 +239,7 @@ C.link_layers = function (a: Args["link_layers"]) {
     seen[ids[i]] = true;
     l = getLayer(ids[i]);
     if (comp === null) comp = l.containingComp;
-    else if (l.containingComp.id !== comp!.id) needInComp(l, comp!, "layer_ids: layer");
+    else if (l.containingComp.id !== comp!.id) fail("BAD_ARGS", "All layers must be in the same composition");
     if (l.locked) fail("BAD_ARGS", "Layer " + l.name + " is locked", "Unlock it with set_layer locked: false");
     layers.push(l);
   }
@@ -328,7 +247,7 @@ C.link_layers = function (a: Args["link_layers"]) {
   if (byId) {
     par = getLayer(a.parent_id as number);
     if (par.containingComp.id !== comp!.id) fail("BAD_ARGS", "The parent is in a different composition", "Parent to a layer in the same comp (get_comp lists them)");
-    if (seen[par.id]) fail("BAD_ARGS", "A layer cannot be its own parent", "Leave the parent out of layer_ids");
+    if (seen[par.id]) fail("BAD_ARGS", "A layer cannot be its own parent");
     for (anc = par.parent; anc; anc = anc.parent) {
       if (seen[anc.id]) fail("BAD_ARGS", "That would link " + anc.name + " to its own child " + par.name, "Unlink the child first (link_layers parent_id null)");
     }
@@ -343,7 +262,7 @@ C.link_layers = function (a: Args["link_layers"]) {
       if (l.index < top.index) top = l;
     }
     pos = has(nn, "position") ? v3(nn.position) : [sum[0] / layers.length, sum[1] / layers.length, sum[2] / layers.length];
-    made = comp!.layers.addNull(comp!.duration); dropOnFail(made);
+    made = comp!.layers.addNull(comp!.duration);
     made.name = nn.name || "Link Null";
     if (has(nn, "three_d") ? nn.three_d : (any3 || (has(nn, "position") && nn.position.length > 2))) made.threeDLayer = true;
     setLayerPosition(made, made.threeDLayer ? pos : [pos[0], pos[1]]);
@@ -351,8 +270,8 @@ C.link_layers = function (a: Args["link_layers"]) {
     par = made;
   }
   for (i = 0; i < layers.length; i++) {
-    if (a.jump === true) layers[i].setParentWithJump(par as Layer); // null too: unlinks and keeps the values
-    else if (par === null) layers[i].parent = null;
+    if (par === null) layers[i].parent = null;
+    else if (a.jump === true) layers[i].setParentWithJump(par);
     else layers[i].parent = par;
   }
   for (i = 0; i < layers.length; i++) out.push(layerRef(layers[i]));
@@ -364,7 +283,7 @@ C.replace_source = function (a: Args["replace_source"]) {
   need(a, ["layer_id", "item_id"]);
   var l = getLayer(a.layer_id), it = getItem(a.item_id);
   if (!l.source || l instanceof TextLayer || l instanceof ShapeLayer) fail("BAD_ARGS", "Layer " + l.id + " has no source to replace (only footage, precomp, solid and null layers do)");
-  if (!(it instanceof FootageItem || it instanceof CompItem)) fail("BAD_ARGS", "Item " + it.id + " is not footage or a composition", "get_project with type: footage or comp lists what a layer can show");
+  if (!(it instanceof FootageItem || it instanceof CompItem)) fail("BAD_ARGS", "Item " + it.id + " is not footage or a composition");
   if (it === l.containingComp) fail("BAD_ARGS", "A comp cannot contain itself", "Pick another comp");
   try { l.replaceSource(it, a.fix_expressions !== false); }
   catch (e: any) { fail("BAD_ARGS", "After Effects refused the replacement: " + (e.message || e), "A precomp cannot contain the comp it is placed in"); }
@@ -402,8 +321,8 @@ C.reorder_layer = function (a: Args["reorder_layer"]) {
   if (n !== 1) fail("BAD_ARGS", "Pass exactly one of: to, index, before_layer_id, after_layer_id");
   if (has(a, "before_layer_id") || has(a, "after_layer_id")) {
     ref = getLayer(has(a, "before_layer_id") ? a.before_layer_id : a.after_layer_id);
-    needInComp(ref, comp, has(a, "before_layer_id") ? "before_layer_id" : "after_layer_id");
-    if (ref.id === l.id) fail("BAD_ARGS", "Reference layer is the same layer", "Pass another layer, or to: top / bottom / up / down");
+    if (ref.containingComp.id !== comp.id) fail("BAD_ARGS", "Reference layer is in a different comp");
+    if (ref.id === l.id) fail("BAD_ARGS", "Reference layer is the same layer");
     if (has(a, "before_layer_id")) l.moveBefore(ref); else l.moveAfter(ref);
   } else if (has(a, "index")) {
     if (a.index < 1 || a.index > comp.numLayers) fail("BAD_ARGS", "index must be 1 to " + comp.numLayers);

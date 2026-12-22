@@ -10,18 +10,12 @@ type LayerShapeSpec = NonNullable<NonNullable<Args["add_layer"]["options"]>["sha
 function zeros(n: number): Pt2s { var o: Pt2s = [], i; for (i = 0; i < n; i++) o.push([0, 0]); return o; }
 
 // Build a Shape from vertices with optional tangents (default: straight segments). Closed unless closed === false.
-// One tangent per vertex: a list of another length used to be dropped without a word (straight lines, no error).
-function checkPath(v: Pts | undefined, it: Pts | null | undefined, ot: Pts | null | undefined): void {
-  if (!(v instanceof Array) || v.length < 2) return fail("BAD_ARGS", "A path needs at least 2 vertices", "Pass vertices: [[x,y], [x,y]] and so on");
-  if ((it && it.length !== v.length) || (ot && ot.length !== v.length)) fail("BAD_ARGS", "in_tangents and out_tangents need one [x,y] per vertex (" + v.length + ")", "Use [0,0] where a side is straight");
-}
-
 function mkShape(v: Pts | undefined, it: Pts | null | undefined, ot: Pts | null | undefined, closed: boolean | undefined): Shape {
-  checkPath(v, it, ot);
+  if (!(v instanceof Array) || v.length < 2) fail("BAD_ARGS", "A path needs at least 2 vertices");
   var s = new Shape();
   s.vertices = v as Pt2s;
-  s.inTangents = it ? it as Pt2s : zeros(v!.length);
-  s.outTangents = ot ? ot as Pt2s : zeros(v!.length);
+  s.inTangents = it && it.length === v!.length ? it as Pt2s : zeros(v!.length);
+  s.outTangents = ot && ot.length === v!.length ? ot as Pt2s : zeros(v!.length);
   s.closed = closed !== false;
   return s;
 }
@@ -78,7 +72,6 @@ var LINE_JOINS: { [name: string]: number } = { miter: 1, round: 2, bevel: 3 };
 
 // Check a shape spec's stroke options before anything is created (add_layer calls it before adding the layer).
 function checkShapeSpec(s: LayerShapeSpec): void {
-  if (s.type === "path") checkPath(s.vertices, s.in_tangents, s.out_tangents);
   if (has(s, "line_cap") && !LINE_CAPS[s.line_cap!]) fail("BAD_ARGS", "line_cap must be butt, round or square");
   if (has(s, "line_join") && !LINE_JOINS[s.line_join!]) fail("BAD_ARGS", "line_join must be miter, round or bevel");
   if (has(s, "dashes") && (!(s.dashes instanceof Array) || s.dashes.length < 1 || s.dashes.length > 6)) fail("BAD_ARGS", "dashes must be 1 to 6 numbers: dash, gap, dash, gap and so on");
@@ -92,7 +85,7 @@ function checkShapeSpec(s: LayerShapeSpec): void {
 function addShapeContent(l: Layer, s: LayerShapeSpec): PropertyGroup {
   var root: any, grp: any, g: any, sh: any, f: any, st: any, d: any, i, tg: any;
   checkShapeSpec(s);
-  root = l.property("ADBE Root Vectors Group"); grp = root.addProperty("ADBE Vector Group"); onFail(function () { grp.remove(); }); g = grp.property("ADBE Vectors Group");
+  root = l.property("ADBE Root Vectors Group"); grp = root.addProperty("ADBE Vector Group"); g = grp.property("ADBE Vectors Group");
   if (s.name) grp.name = s.name;
   if (s.type === "star" || s.type === "polygon") {
     sh = g.addProperty("ADBE Vector Shape - Star");

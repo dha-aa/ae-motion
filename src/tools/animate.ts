@@ -86,16 +86,16 @@ export function registerAnimateTools(r: ToolRegistry): void {
 
   r.bridged(
     "apply_preset",
-    "Apply an .ffx animation preset to a layer; returns the effects it added. Path must be inside the allowed folders.",
+    "Apply an .ffx animation preset to a layer. Path must be inside the allowed folders.",
     { layer_id: id("Layer"), ffx_path: z.string().describe(".ffx preset file") },
     { paths: ["ffx_path"] },
   );
 
   r.bridged(
     "set_text",
-    "Set text and styling on a whole text layer; only the fields you pass change, read back in the result (skipped: what After Effects refused). font: PostScript name (find_fonts). leading turns auto leading off; stroke_color turns the stroke on; horizontal/vertical_scale in percent. box_size resizes box text (point text cannot become box text: add_layer options.box_size). time sets a keyframe. ranges style part of the text after the whole-layer fields (AE 24.3+): match (every occurrence of a string) or start/end (character indexes from 0, end exclusive, default the end). New text keeps the part styling, word for word (the result's ranges show it), unless you pass ranges: then only those apply.",
+    "Set text and styling on a whole text layer; only the fields you pass change, read back in the result (skipped: what After Effects refused). font: PostScript name (find_fonts). leading turns auto leading off; stroke_color turns the stroke on; horizontal/vertical_scale in percent. box_size resizes box text (point text cannot become box text: add_layer options.box_size). time sets a keyframe. ranges style part of the text after the whole-layer fields (AE 24.3+): match (every occurrence of a string) or start/end (character indexes from 0, end exclusive, default the end). New text clears earlier part styling (ranges_cleared): pass ranges in the same call.",
     {
-      layer_id: id("Layer"), time: z.number().min(0).optional().describe("Set a Source Text keyframe at this time (s)"), text: z.string().optional().describe("New text (part styling is carried over)"), ...TextStyleShape,
+      layer_id: id("Layer"), time: z.number().min(0).optional().describe("Set a Source Text keyframe at this time (s)"), text: z.string().optional().describe("New text (clears part styling)"), ...TextStyleShape,
       box_size: Size.optional(), ranges: z.array(TextRange).min(1).optional().describe("Style part of the text: match or start/end, plus style fields"),
     },
     { idempotent: true },

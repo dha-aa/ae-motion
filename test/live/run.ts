@@ -162,19 +162,6 @@ check("a spring overshoots and lands exactly on the next key", async () => {
   expectNear(await at(0), 0, "starts at 0", 1e-3);
 });
 
-check("get_project and get_comp return what fits in one reply, with next_offset for the rest", async () => {
-  // 300 null layers with long names: more than one reply holds
-  const name = "A layer with a long descriptive name, as people give them in big projects, number";
-  const first = (await call("add_layer", { comp_id: comp, kind: "null", options: { name } })).id;
-  for (let left = 299; left > 0; left -= 50) await call("duplicate_layer", { layer_id: first, count: Math.min(50, left) });
-  const page = await call("get_comp", { comp_id: comp, limit: 500 });
-  const rest = await call("get_comp", { comp_id: comp, limit: 500, offset: page.next_offset });
-  expect(page.next_offset === page.layers.length && page.layers.length + rest.layers.length === 300, "two pages hold all 300 layers", [page.next_offset, page.layers.length, rest.layers.length]);
-  const p = await call("get_project");
-  const it = p.items.find((x: Json) => x.id === comp);
-  expect(it && !it.layers && (p.layers_listed === false || (it.layers_listed === false && it.num_layers === 300)), "get_project lists the comp without its layers", [p.layers_listed, it?.num_layers]);
-});
-
 check("get_keyframes gives an unanimated value before its expression", async () => {
   const l = await solid("L");
   await call("set_expression", { layer_id: l, path: "rotation", expression: "45" });
@@ -206,7 +193,7 @@ check("find_fonts pages through every installed font once; fonts installed twice
   expect(seen.size === total, "the pages together list total fonts", { listed: seen.size, total });
 });
 
-check("text ranges: part styling sticks (stroke too), reads back, and new text keeps it", async () => {
+check("text ranges: part styling sticks (stroke too), reads back, and new text clears it", async () => {
   const t = (await call("add_layer", { comp_id: comp, kind: "text", options: { name: "R", text: "Make every frame count", text_style: { size: 60 } } })).id;
   await call("set_text", { layer_id: t, ranges: [{ match: "every", color: [1, 0.5, 0], size: 80 }, { start: 17, stroke_color: [0, 0, 1], stroke_width: 3 }] });
   const g = await call("get_text", { layer_id: t });
@@ -214,34 +201,7 @@ check("text ranges: part styling sticks (stroke too), reads back, and new text k
   expect(g.size === 60 && every?.size === 80 && JSON.stringify(every?.color) === "[1,0.5,0]", "every: size 80, orange; layer size 60", g);
   expect(count?.stroke === true && count?.stroke_width === 3, "count: stroke on (needs applyStroke set explicitly)", g);
   const r = await call("set_text", { layer_id: t, text: "Make every second count" });
-  expect(r.ranges_cleared === undefined && r.ranges.length === 2 && r.ranges[0].text === "every" && r.ranges[0].size === 80 && r.ranges[1].text === "count" && r.ranges[1].stroke_width === 3, "new text keeps the styled words", r);
-  expect(JSON.stringify(r.ranges[1].stroke_color) === "[0,0,1]" && JSON.stringify((await call("get_text", { layer_id: t })).ranges) === JSON.stringify(r.ranges), "as get_text shows them", r);
-  const p = (await call("add_layer", { comp_id: comp, kind: "text", options: { name: "P", text: "$49", text_style: { size: 40, color: [1, 0.7, 0.2] } } })).id;
-  await call("set_text", { layer_id: p, ranges: [{ start: 1, size: 120, color: [1, 1, 1], tracking: -20, baseline_shift: -5, horizontal_scale: 90, all_caps: true, faux_bold: true }] });
-  const before = (await call("get_text", { layer_id: p })).ranges[0], after = (await call("set_text", { layer_id: p, text: "$39" }));
-  expect(after.skipped === undefined && JSON.stringify({ ...before, text: "39" }) === JSON.stringify(after.ranges[0]), "$49 to $39: the digits keep every field", [before, after]);
-  expect((await call("set_text", { layer_id: p, text: "$" })).ranges_cleared === true, "no styled part left is said");
-});
-
-check("text paragraphs: indents stick, and new text keeps each paragraph's alignment, indents and spacing", async () => {
-  const on = await startClient({ AE_MCP_ALLOW_JSX: "1" });
-  try {
-    const id = (await call("add_layer", { comp_id: comp, kind: "text", options: { name: "Paragraphs", text: "Title\nSecond line", text_style: { size: 40, justification: "left" } } })).id;
-    // no tool styles a single paragraph, so do it as a person would by hand; then read every line's layout
-    const lines = async (style: string): Promise<number[][]> => {
-      const r = await on.call("run_jsx", { code: `var p = app.project.layerByID(${id}).property("ADBE Text Properties").property("ADBE Text Document"), d = p.value, o = [], i, j, r; ${style}
-        for (i = 0; i < d.text.length; i = j + 1) { j = d.text.indexOf("\\r", i); if (j < 0) j = d.text.length; r = d.characterRange(i, j); o.push([r.justification === ParagraphJustification.CENTER_JUSTIFY ? 1 : 0, r.spaceBefore, r.startIndent]); } o` });
-      if (r.isError) throw new Error(JSON.stringify(r.value));
-      return r.value.result;
-    };
-    const before = await lines("r = d.characterRange(6, d.text.length); r.justification = ParagraphJustification.CENTER_JUSTIFY; r.spaceBefore = 30; r.startIndent = 10; p.setValue(d); d = p.value;");
-    expect(JSON.stringify(before) === "[[0,0,0],[1,30,10]]", "only the second paragraph is styled", before);
-    await call("set_text", { layer_id: id, text: "A new title\nAnother line" });
-    const after = await lines("");
-    expect(JSON.stringify(after) === JSON.stringify(before), "the same after new text", { before, after });
-    const set = await call("set_text", { layer_id: id, left_indent: 50, right_indent: 20 }), real = await lines("");
-    expect(set.left_indent === 50 && set.right_indent === 20 && real.every((l) => l[2] === 50), "left_indent and right_indent reach After Effects", { set, real });
-  } finally { on.close(); }
+  expect(r.ranges_cleared === true && (await call("get_text", { layer_id: t })).ranges === undefined, "new text clears part styling", r);
 });
 
 check("import_footage: a sequence conforms to fps into a folder; a still refuses fps; set_item renames and moves", async () => {
@@ -337,7 +297,7 @@ check("meshes: add_layer picks the renderer that draws them; on a new comp's ren
     expect(px(320, 180)[0] > 100 && px(320, 180)[1] < 90, "the mesh is drawn, in its color", px(320, 180));
     expect(JSON.stringify(px(20, 20)) === JSON.stringify(bg), "around it the comp's background", px(20, 20));
     const got = await call("get_layer", { layer_id: m.id });
-    expect(got.kind === "mesh" && got.bounds === undefined, "kind mesh, no content box", got);
+    expect(got.kind === "mesh" && got.bounds === null, "kind mesh, no content box", got);
     const list = JSON.stringify(await call("list_properties", { layer_id: m.id, depth: 1 }));
     expect(list.includes("ADBE CubeMeshOptionsSGrp") && !list.includes("ADBE TorusMeshOptionsSGrp"), "only its own type's groups are listed");
     await call("set_property", { layer_id: m.id, path: ["ADBE CubeMeshOptionsSGrp", "ADBE CubeWidthStrm"], value: 40 });
@@ -451,7 +411,7 @@ check("effects apply with parameters and can be removed", async () => {
   expect(/"value":12\b/.test(JSON.stringify(v)), "blurriness 12", v);
   await call("edit_effect", { layer_id: l, effect_index: 1, action: "remove" });
   e = (await call("get_layer", { layer_id: l })).effects;
-  expect(e === undefined, "removed", e);
+  expect(e.length === 0, "removed", e);
 });
 
 check("every effect the guide names exists, with the parameter names and values its examples use", async () => {
@@ -494,52 +454,6 @@ check("a new camera sits in front of the comp (negative z) and a dolly in moves 
   expect(k.length >= 2 && k[k.length - 1].v[2] > k[0].v[2], "z increases (towards the comp)", k);
 });
 
-check("set_camera changes nothing when part of the call fails", async () => {
-  const cam = (await call("add_layer", { comp_id: comp, kind: "camera", options: { name: "Cam" } })).id, other = await newComp("another comp");
-  const far = (await call("add_layer", { comp_id: other, kind: "null", options: { name: "Far" } })).id, here = (await call("add_layer", { comp_id: comp, kind: "null", options: { name: "Here", position: [900, 500, 0] } })).id;
-  const before = JSON.stringify(await call("get_camera", { layer_id: cam }));
-  const change = { layer_id: cam, name: "New", zoom: 500, position: [5, 5, -500] };
-  for (const bad of [{ focus_on_layer_id: far }, { look_at_layer_id: far }, { two_node: false, look_at_layer_id: here }, { iris_roundness: 5000 }]) {
-    await callError("set_camera", { ...change, ...bad });
-    const now = JSON.stringify(await call("get_camera", { layer_id: cam }));
-    expect(now === before, `the camera is as it was after ${JSON.stringify(bad)}`, now);
-  }
-  const done = await call("set_camera", { ...change, look_at_layer_id: here, follow: true });
-  expect(done.zoom === 500 && done.layer.name === "New" && done.driven_by.point_of_interest === "look-at", "a good call changes all of it", done);
-  expectNear(done.position, [5, 5, -500], "position");
-});
-
-check("set_light and set_3d change nothing when After Effects refuses part of the call", async () => {
-  const light = (await call("add_layer", { comp_id: comp, kind: "light", options: { name: "Key", light_type: "spot" } })).id, card = await solid("Card");
-  const state = async (id: number) => JSON.stringify([await call("get_layer", { layer_id: id }), await call("list_properties", { layer_id: id, depth: 3, all: true })]);
-  for (const time of [undefined, 1]) {
-    const at = time === undefined ? {} : { time };
-    for (const bad of [{ falloff_distance: 900 }, { light_type: "point", point_of_interest: [1, 2, 3] }, { light_type: "ambient" }]) {
-      const before = await state(light);
-      const e = await callError("set_light", { layer_id: light, ...at, name: "New", intensity: 150, color: [1, 0, 0], position: [3, 4, 5], ...bad });
-      const now = await state(light);
-      expect(e.code === "BAD_ARGS" && e.hint.length > 0 && now === before, `the light is as it was after ${JSON.stringify({ ...at, ...bad })}`, [e, before, now]);
-    }
-  }
-  const moving = await solid("Moving"); await call("set_keyframes", { layer_id: moving, path: "position", keys: [{ t: 0, v: [0, 0] }, { t: 2, v: [100, 0] }] });
-  for (const [id, bad] of [[moving, { position: [1, 2, 3] }], [card, { material: { ambient: 500 } }], [card, { three_d: false }]] as [number, Json][]) {
-    const before = await state(id);
-    await callError("set_3d", { layer_id: id, orientation: [1, 2, 3], scale: [50, 50, 50], ...bad });
-    const now = await state(id);
-    expect(now === before, `the layer is as it was after ${JSON.stringify(bad)}`, [before, now]);
-  }
-  const done = await call("set_light", { layer_id: light, light_type: "point", falloff: "smooth", falloff_distance: 900, intensity: 150, time: 1 });
-  expect(done.light_type === "point" && done.falloff === "smooth" && done.intensity === 150, "a good call changes all of it", done);
-});
-
-check("add_layer gives a light its colour in the same call", async () => {
-  for (const light_type of ["point", "spot", "parallel", "ambient"]) {
-    const l = (await call("add_layer", { comp_id: comp, kind: "light", options: { light_type, color: [1, 0.5, 0] } })).id;
-    const row = (await call("list_properties", { layer_id: l, group_path: ["ADBE Light Options Group", "ADBE Light Color"] })).properties[0];
-    expectNear(row.value.slice(0, 3), [1, 0.5, 0], light_type);
-  }
-});
-
 check("set_3d places a layer in depth", async () => {
   const l = await solid("L");
   await call("set_3d", { layer_id: l, three_d: true, z: 300 });
@@ -554,7 +468,7 @@ check("animate, text_reveal and review_motion run on real layers", async () => {
   const t = (await call("add_layer", { comp_id: comp, kind: "text", options: { name: "T", text: "REVEAL ME", text_style: { size: 100 } } })).id;
   await call("text_reveal", { layer_id: t, style: "rise", time: 0.5 });
   const g = await call("get_layer", { layer_id: t });
-  expect(g.expressions?.length > 0 || /reveal/i.test(JSON.stringify(g)), "reveal added an expression", g.expressions);
+  expect(g.expressions.length > 0 || /reveal/i.test(JSON.stringify(g)), "reveal added an expression", g.expressions);
   const r = await call("review_motion", { comp_id: comp });
   expect(typeof r === "object", "review result", r);
 });
@@ -651,159 +565,6 @@ check("add_layer fit covers or contains; source_in and stretch place the clip", 
 check("errors use the ae-motion format", async () => {
   const e = await callError("get_layer", { layer_id: 999999 });
   expect(e.code === "NOT_FOUND" && typeof e.hint === "string", "NOT_FOUND with a hint", e);
-});
-
-// ----- a call does what it says or changes nothing (mock-rollback) -----
-/** The comp and everything on its layers, as the tools read it. */
-const snapshot = async (ids: number[]): Promise<string> => JSON.stringify([
-  await call("get_comp", { comp_id: comp }), await call("get_layer", { layer_ids: ids }), await Promise.all(ids.map((i) => call("list_properties", { layer_id: i, depth: 5 }))),
-]);
-
-check("a call that fails changes nothing: settings, keys, effects, new layers and folders", async () => {
-  const other = await newComp("Elsewhere");
-  const a = await solid("A", { size: [300, 300] }), b = await solid("B"), far = (await call("add_layer", { comp_id: other, kind: "solid", options: {} })).id;
-  const cam = (await call("add_layer", { comp_id: comp, kind: "camera", options: {} })).id, sh = (await call("add_layer", { comp_id: comp, kind: "shape", options: { shape: { type: "rect", fill: [1, 0, 0] } } })).id;
-  await call("set_keyframes", { layer_id: a, path: "position", keys: [{ t: 0, v: [0, 0] }, { t: 1, v: [200, 100], interp: "spring" }, { t: 2, v: [300, 100], ease_in: "easy" }] });
-  await call("apply_effect", { layer_id: a, match_name: "ADBE Fill" });
-  const ids = [a, b, cam, sh], items = async (): Promise<number> => (await call("get_project", { limit: 1 })).num_items, n0 = await items();
-  let before = await snapshot(ids);
-  const calls: [string, Json, RegExp][] = [
-    ["set_comp", { comp_id: comp, name: "X", duration: 5, work_area: { start: 4, duration: 5 } }, /0 to 5 s/],
-    ["set_layer", { layer_id: a, name: "X", start: 2, quality: "draft", parent_id: a }, /its own parent/],
-    ["set_layer", { layer_id: a, name: "X", parent_id: far }, /is in comp/],
-    ["set_layer", { layer_id: a, in: 5, out: 3 }, /before it starts/],
-    ["set_layer", { layer_id: cam, name: "X", blend_mode: "ADD" }, /no blend_mode/],
-    ["set_property", { layer_ids: [b, cam], path: "opacity", value: 10 }, /Another setting hides it/],
-    ["set_keyframes", { layer_id: a, path: "position", keys: [{ t: 0, v: [9, 9] }, { t: 1, v: 3 }] }, /takes \[x,y/],
-    ["edit_keyframes", { layer_id: a, path: "position", edits: [{ action: "set", t: 0, v: [7, 7] }, { action: "delete", t: 1 }, { action: "delete", t: 8 }] }, /Edit 2/],
-    ["edit_effect", { layer_id: a, effect_index: 1, action: "set", params: { Color: [0, 1, 0], Opacity: 50 } }, /0 to 1/],
-    ["add_layer_style", { layer_id: b, style: "stroke", params: { size: "x" } }, /number/],
-    ["animate", { layer_ids: [b, cam], move: "pop" }, /camera_move/],
-    ["add_shape", { layer_id: sh, shape: { type: "path", vertices: [[0, 0], [9, 9]], in_tangents: [[0, 0]] } }, /per vertex/],
-    ["add_layer", { comp_id: comp, kind: "shape", options: { shape: { type: "path" } } }, /2 vertices/],
-    ["add_layer", { comp_id: comp, kind: "solid", options: { text: "Hi" } }, /does nothing for a solid/],
-    ["transition", { comp_id: comp, time: 30 }, /past the comp's end/],
-    ["preview_frame", { comp_id: comp, time: 30 }, /past the comp's end/],
-  ];
-  for (const [tool, args, re] of calls) {
-    const e = await callError(tool, args), now = await snapshot(ids);
-    expect(re.test(e.message + " " + e.hint), `${tool}: the error says why`, e);
-    expect(now === before, `${tool} ${JSON.stringify(args).slice(0, 90)} left a change behind`);
-    before = now;
-  }
-  const tmp = tempFolder();
-  try {
-    fs.writeFileSync(path.join(tmp.dir, "x.txt"), "no");
-    await callError("import_footage", { path: path.join(tmp.dir, "x.txt"), folder: "Never made" });
-    expect((await items()) === n0, "no layer source, folder or item left", [n0, await items()]);
-  } finally { await tmp.done(); }
-});
-
-check("solo, durations and reversed layers: what was asked is what the layer has", async () => {
-  const s = await solid("S", { duration: 2, start: 1 }); let l = await call("get_layer", { layer_id: s });
-  expectNear([l.in, l.out], [1, 3], "a solid keeps the duration asked for");
-  l = await call("set_layer", { layer_id: s, in: 5, out: 8 }); expectNear([l.in, l.out], [5, 8], "in and out past the old end");
-  expect(/before it starts/.test((await callError("set_layer", { layer_id: s, in: 9, out: 2 })).message), "out before in is refused");
-  let r = await call("set_layer", { layer_id: s, enabled: false }); r = await call("set_layer", { layer_id: s, enabled: true, solo: true }); expect(r.solo === true && r.enabled === true, "shown and soloed in one call", r);
-  await call("set_layer", { layer_id: s, solo: false, enabled: false }); await call("set_layer", { layer_id: s, solo: false });
-  const src = await newComp("Clip", { duration: 4 }), v = (await call("add_layer", { comp_id: comp, kind: "precomp", options: { item_id: src, start: 2 } })).id;
-  r = await call("set_layer", { layer_id: v, stretch: -100 }); expectNear([r.in, r.out], [2, 6], "reversed over the same seconds");
-  r = await call("set_layer", { layer_id: v, in: 3, out: 5 }); expectNear([r.in, r.out], [3, 5], "in and out trim a reversed layer");
-  expect(/before it starts/.test((await callError("set_layer", { layer_id: v, in: 5.5, out: 4 })).message), "out before in is refused on a reversed layer too");
-  const cut = await call("split_layer", { layer_ids: [v], time: 4 }); l = await call("get_comp", { comp_id: comp, at: 4.5, kind: "precomp" });
-  expect(l.layers.length === 1 && l.layers[0].id === cut.splits[0].second.id, "the second half shows after the cut", [cut, l.layers]);
-});
-
-check("apply_preset goes on the layer it names, not on the selected one", async () => {
-  const root = process.platform === "darwin" ? "/Applications" : "C:\\Program Files\\Adobe", dirs = fs.readdirSync(root).filter((d) => d.startsWith("Adobe After Effects")).map((d) => path.join(root, d, "Presets", "Behaviors"));
-  const ffx = dirs.filter((d) => fs.existsSync(d)).flatMap((d) => fs.readdirSync(d).filter((x) => x.endsWith(".ffx")).map((x) => path.join(d, x))).sort()[0];
-  if (!ffx) return; // presets are an optional part of the installation
-  const tmp = tempFolder();
-  try {
-    fs.copyFileSync(ffx, path.join(tmp.dir, "p.ffx"));
-    const a = await solid("Named"), b = await solid("Selected"); // the newest layer is the selected one
-    const r = await call("apply_preset", { layer_id: a, ffx_path: path.join(tmp.dir, "p.ffx") });
-    expect(r.id === a && r.effects?.length > 0, "the effects it brought are listed", r);
-    expect((await call("get_layer", { layer_id: a })).effects?.length === r.effects.length && !(await call("get_layer", { layer_id: b })).effects, "only the named layer has them");
-  } finally { await tmp.done(); }
-});
-
-check("edit tools on real layers: sequence, shift, ripple delete, trim, markers, playhead, order, source", async () => {
-  const a = await solid("A", { out: 3 }), b = await solid("B", { out: 2 }), d = await solid("C", { in: 6, out: 8 });
-  let r = await call("sequence_layers", { layer_ids: [a, b], overlap: 0.5 }); expectNear([r.layers[1].in, r.layers[1].out], [2.5, 4.5], "B starts half a second before A ends");
-  r = await call("shift_layers", { layer_ids: [b], offset_seconds: 1 }); expectNear(r.layers[0].in, 3.5, "shifted");
-  r = await call("delete_range", { comp_id: comp, start: 5, end: 6 }); expect(r.shifted.length === 1 && !("deleted" in r), "C moves up, empty lists left out", r); expectNear((await call("get_layer", { layer_id: d })).in, 5, "ripple");
-  await call("add_marker", { comp_id: comp, time: 1 }); await call("add_marker", { comp_id: comp, time: 4 });
-  r = await call("align_to_markers", { layer_ids: [a, b], trim_to_next: true }); expectNear([(await call("get_layer", { layer_id: a })).in, (await call("get_layer", { layer_id: b })).in], [1, 4], "one layer per marker");
-  await call("delete_marker", { comp_id: comp, index: 1 }); expect((await call("list_markers", { comp_id: comp })).markers.length === 1, "one marker left");
-  r = await call("set_playhead", { comp_id: comp, time: 2 }); expect(r.frame === 60, "playhead", r);
-  const src = await newComp("Src"); r = await call("replace_source", { layer_id: d, item_id: src }); expect((await call("get_layer", { layer_id: d })).kind === "precomp", "source replaced");
-  r = await call("trim_comp", { comp_id: comp, to: "layers" }); expectNear((await call("get_comp", { comp_id: comp })).duration, r.duration, "trimmed");
-  await call("delete_layer", { layer_id: d }); expect((await callError("get_layer", { layer_id: d })).code === "NOT_FOUND", "deleted");
-});
-
-check("animation and design tools on real layers: copy, stagger, style, modifier, outlines, transition, links", async () => {
-  const a = await solid("A", { size: [100, 100] }), b = await solid("B", { size: [100, 100] });
-  await call("set_keyframes", { layer_id: a, path: "opacity", keys: [{ t: 0, v: 0 }, { t: 1, v: 100, ease_in: "easy" }] });
-  await call("copy_animation", { from_layer_id: a, path: "opacity", to_layer_ids: [b] }); await call("stagger", { layer_ids: [a, b], path: "opacity", offset_seconds: 0.5 });
-  const k = await call("get_keyframes", { layer_id: b, path: "opacity" }); expectNear([k.keys[0].t, k.keys[1].t], [0.5, 1.5], "copied, then staggered"); expect(k.keys[1].ease_in === "easy", "with its easing", k.keys[1]);
-  let r = await call("add_layer_style", { layer_id: b, style: "drop_shadow", params: { distance: 12 } }); expect(r.enabled === true, "style on", r);
-  const sh = (await call("add_layer", { comp_id: comp, kind: "shape", options: { shape: { type: "path", vertices: [[0, 0], [200, 0], [200, 200]], stroke: [1, 1, 1], stroke_width: 6 } } })).id;
-  await call("add_shape", { layer_id: sh, shape: { type: "star", fill: [1, 1, 0] } }); await call("add_shape_modifier", { layer_id: sh, modifier: "trim_paths", params: { End: 50 } });
-  const t = (await call("add_layer", { comp_id: comp, kind: "text", options: { text: "Hi" } })).id; r = await call("text_to_shapes", { layer_id: t }); expect(r.groups === 2, "one group per letter", r);
-  r = await call("add_property", { layer_id: t, group_path: ["ADBE Text Properties", "ADBE Text Animators"], match_name: "ADBE Text Animator" }); expect(r.path.length === 3, "animator path", r);
-  r = await call("transition", { comp_id: comp, time: 5, type: "bars" }); expectNear(r.covered_at, 5, "covers the frame at 5 s");
-  const row = await call("list_properties", { layer_id: b, group_path: "scale" }); expect(row.properties[0]?.match_name === "ADBE Scale", "a path to one property shows it", row);
-  // unlinking keeps the place, or with jump the layer's own values
-  const n = (await call("add_layer", { comp_id: comp, kind: "null", options: { position: [100, 100] } })).id, pos = async (): Promise<number[]> => (await call("get_layer", { layer_id: b })).transform.position;
-  const free = await pos(); await call("link_layers", { layer_ids: [b], parent_id: n }); const own = await pos();
-  await call("link_layers", { layer_ids: [b], parent_id: null, jump: true }); expectNear(await pos(), own, "jump keeps its own values");
-  await call("link_layers", { layer_ids: [b], parent_id: n, jump: true }); await call("link_layers", { layer_ids: [b], parent_id: null }); expect(!near(own[0], free[0]), "the parent gave it other values", [own, free]);
-});
-
-check("camera shake, rig and views on a real camera", async () => {
-  const cam = (await call("add_layer", { comp_id: comp, kind: "camera", options: {} })).id;
-  await call("camera_shake", { layer_id: cam, target: "all" }); expect(/camera_shake remove/.test((await callError("camera_rig", { layer_id: cam, action: "create" })).hint), "the rig names the shake");
-  let r = await call("camera_shake", { layer_id: cam, remove: true }); expect(r.removed.length === 3, "every shake gone", r);
-  r = await call("camera_rig", { layer_id: cam, action: "create" }); expect(r.controls.length === 2, "two controls", r);
-  r = await call("get_camera", { layer_id: cam }); expect(r.driven_by.position === "rig" && !("zoom" in r.driven_by), "only what is driven", r.driven_by);
-  await call("camera_rig", { layer_id: cam, action: "remove" }); expect(!(await call("get_camera", { layer_id: cam })).driven_by, "static again");
-  await call("set_3d_view", { view: "top", comp_id: comp }); await call("set_3d_view", { view: "active_camera", comp_id: comp });
-});
-
-check("sound tools on a real track: beats found, a muted track stays muted, effects placed by their peak, reactions", async () => {
-  const tmp = tempFolder();
-  try {
-    // 8 s of clicks at 120 bpm, and a sound loudest at 0.5 s
-    const wav = (name: string, dur: number, f: (t: number) => number): string => {
-      const sr = 44100, n = Math.round(sr * dur), b = Buffer.alloc(44 + n * 2);
-      b.write("RIFF"); b.writeUInt32LE(36 + n * 2, 4); b.write("WAVEfmt ", 8); b.writeUInt32LE(16, 16); b.writeUInt16LE(1, 20); b.writeUInt16LE(1, 22); b.writeUInt32LE(sr, 24); b.writeUInt32LE(sr * 2, 28); b.writeUInt16LE(2, 32); b.writeUInt16LE(16, 34); b.write("data", 36); b.writeUInt32LE(n * 2, 40);
-      for (let i = 0; i < n; i++) b.writeInt16LE(Math.round(32000 * Math.max(-1, Math.min(1, f(i / sr)))), 44 + i * 2);
-      const p = path.join(tmp.dir, name); fs.writeFileSync(p, b); return p;
-    };
-    const beat = await call("import_footage", { path: wav("beat.wav", 8, (t) => Math.exp(-((t + 0.25) % 0.5) * 30) * Math.sin(t * 700)) }); tmp.items.push(beat.id);
-    const m = (await call("add_layer", { comp_id: comp, kind: "footage", options: { item_id: beat.id } })).id, box = await solid("Box", { size: [100, 100] });
-    await call("set_layer", { layer_id: m, audio: false });
-    let r = await call("beat_markers", { audio_layer_id: m }); expect(Math.abs(r.bpm - 120) < 2 && r.count >= 14, "120 bpm", r);
-    r = await call("set_layer", { layer_id: m, name: "Music" }); expect((await callError("add_layer", { comp_id: comp, kind: "footage", options: { item_id: beat.id, color: [1, 1, 1] } })).code === "BAD_ARGS", "a color does nothing for footage");
-    r = await call("audio_react", { audio_layer_id: m, layer_ids: [box], path: "scale", from: [100, 100], to: [150, 150] }); expect(r.valid === true, "the reaction is valid", r);
-    expect(/takes one number/.test((await callError("audio_react", { audio_layer_id: m, layer_ids: [box], path: "opacity", from: 0, to: [1, 2] })).message), "a wrong range is refused before anything is made");
-    r = await call("add_sfx", { comp_id: comp, path: wav("hit.wav", 1, (t) => Math.exp(-Math.abs(t - 0.5) * 20) * Math.sin(t * 900)), time: 3 }); expectNear([r.hit, r.peak_offset], [3, 0.5], "its peak lands on 3 s", 0.05);
-    const l = (await call("get_layer", { layer_id: r.layer.id })).source_id; if (l) tmp.items.push(l);
-    await call("animate", { layer_ids: [await solid("Card")], move: "pop", time: 5 }); expect((await call("find_sound_cues", { comp_id: comp })).count > 0, "the move wants a sound");
-  } finally { await tmp.done(); }
-});
-
-check("a render template name After Effects does not have is refused before a render starts", async () => {
-  const tmp = tempFolder();
-  try {
-    await call("save_project", { path: path.join(tmp.dir, "p.aep") });
-    const e = await callError("render_start", { comp_id: comp, output_path: path.join(tmp.dir, "x.mov"), om_template: "no such template" });
-    expect(e.code === "NOT_FOUND" && /Installed: .*Lossless|Installed: .*High Quality/.test(e.hint), "the installed names are listed", e);
-    await call("save_project", { snapshot: true, note: "live" }); expect(fs.existsSync(path.join(tmp.dir, "snapshots")), "a snapshot next to it");
-    await call("open_project", { path: path.join(tmp.dir, "p.aep"), discard_unsaved: true });
-    await call("open_project", { new: true, discard_unsaved: true });
-  } finally { await tmp.done(); }
 });
 
 // ----- run -----
