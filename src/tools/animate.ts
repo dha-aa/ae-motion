@@ -86,7 +86,7 @@ export function registerAnimateTools(r: ToolRegistry): void {
 
   r.bridged(
     "apply_preset",
-    "Apply an .ffx animation preset to a layer. Path must be inside the allowed folders.",
+    "Apply an .ffx animation preset to a layer; returns the effects it added. Path must be inside the allowed folders.",
     { layer_id: id("Layer"), ffx_path: z.string().describe(".ffx preset file") },
     { paths: ["ffx_path"] },
   );

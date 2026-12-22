@@ -23,7 +23,7 @@ function channelSlider(l: Layer, ch: number): Prop | null {
 // area); other layers' audio and the work area are restored afterwards, even on failure.
 function amplitudeNull(audio: AVLayer, reuse: boolean): AVLayer {
   var c = audio.containingComp, name = AUDIO_NULL_PREFIX + audio.name, before: { [id: number]: boolean } = {}, muted: AVLayer[] = [], made: AVLayer | null = null,
-    ws = c.workAreaStart, wd = c.workAreaDuration, s = Math.max(0, audio.inPoint), e = Math.min(c.duration, audio.outPoint), i, l: AVLayer;
+    ws = c.workAreaStart, wd = c.workAreaDuration, s = Math.max(0, inOf(audio)), e = Math.min(c.duration, outOf(audio)), i, l: AVLayer, off = audio.audioEnabled === false;
   if (reuse) for (i = 1; i <= c.numLayers; i++) { if (c.layer(i).name === name && channelSlider(c.layer(i), 3)) return c.layer(i) as AVLayer; }
   if (!safe(function () { return audio.hasAudio === true; })) fail("BAD_ARGS", "Layer " + audio.name + " has no audio", "Pass an audio (or video with sound) layer");
   if (e - s < c.frameDuration) fail("BAD_ARGS", "The audio layer is not inside the comp's duration", "Move it into the comp (shift_layers) or lengthen the comp (set_comp duration)");
@@ -33,16 +33,18 @@ function amplitudeNull(audio: AVLayer, reuse: boolean): AVLayer {
     if (l !== audio && hasAudioOn(l)) { l.audioEnabled = false; muted.push(l); }
   }
   try {
-    if (!audio.audioEnabled) audio.audioEnabled = true;
+    if (off) audio.audioEnabled = true;
     setWorkArea(c, s, e - s);
     selectOnly(audio);
     runMenu("Convert Audio to Keyframes", 0, "The loudness cannot be measured here; beat_markers works without it when you pass bpm");
     for (i = 1; i <= c.numLayers; i++) { if (!before[c.layer(i).id]) { made = c.layer(i) as AVLayer; break; } }
   } finally {
     for (i = 0; i < muted.length; i++) muted[i].audioEnabled = true;
+    if (off) audio.audioEnabled = false; // a muted track stays muted after it is measured
     setWorkArea(c, ws, wd);
   }
   if (!made || !channelSlider(made, 3)) fail("AE_ERROR", "Convert Audio to Keyframes did not create its amplitude layer", "Check that the layer's audio switch is on and the track is not silent");
+  dropOnFail(made!);
   made!.name = name;
   return made!;
 }
@@ -113,7 +115,7 @@ function quantile(vs: number[], q: number): number {
 C.beat_markers = function (a: Args["beat_markers"]) {
   need(a, ["audio_layer_id"]);
   var audio = getLayer(a.audio_layer_id), c = audio.containingComp, fps = c.frameRate, every = a.every || 1,
-    s = has(a, "start") ? a.start : Math.max(0, audio.inPoint), e = has(a, "end") ? a.end : Math.min(c.duration, audio.outPoint),
+    s = has(a, "start") ? a.start : Math.max(0, inOf(audio)), e = has(a, "end") ? a.end : Math.min(c.duration, outOf(audio)),
 times: number[] = [], picked: number[] = [], prop = a.on === "layer" ? audio.property("ADBE Marker") : c.markerProperty, amp, ser, bpm, t, i, step, removed = 0;
   if (e <= s) fail("BAD_ARGS", "end must be after start");
   if (has(a, "bpm")) {
@@ -143,8 +145,15 @@ times: number[] = [], picked: number[] = [], prop = a.on === "layer" ? audio.pro
 C.audio_react = function (a: Args["audio_react"]) {
   need(a, ["audio_layer_id", "layer_ids", "path", "from", "to"]);
   var audio = getLayer(a.audio_layer_id), ch = { left: 1, right: 2, both: 3 }[a.channel || "both"], n = a.smoothing || 2,
-    amp, vs, lo, hi, ex, r;
+    amp, vs, lo, hi, ex, r, i, p;
   if (!ch) fail("BAD_ARGS", "channel must be left, right or both");
+  // everything is checked before the amplitude layer is made
+  pickLayers(a.layer_ids);
+  for (i = 0; i < a.layer_ids.length; i++) {
+    p = resolvePath(getLayer(a.layer_ids[i]), a.path);
+    if (!p.canSetExpression) fail("BAD_ARGS", "Property does not support expressions (layer " + a.layer_ids[i] + ")", "list_properties shows the property tree");
+    checkForm(p, a.from); checkForm(p, a.to);
+  }
   amp = amplitudeNull(audio, true);
   vs = keySeries(channelSlider(amp, ch)!).v;
   // the quiet floor and loud ceiling of this track, so from/to span what the music actually does
@@ -195,10 +204,12 @@ C.add_sfx = function (a: Args["add_sfx"]) {
   need(a, ["comp_id", "path", "time"]);
   var c = getComp(a.comp_id), align = a.align || "peak", it, l: AVLayer;
   if (align !== "peak" && align !== "start") fail("BAD_ARGS", "align must be peak or start");
+  if (a.time >= c.duration - EPS) fail("BAD_ARGS", "The sound would play at " + a.time + " s, past the comp's end (" + c.duration + " s)", "Pass an earlier time, or lengthen the comp first (set_comp duration)");
   it = soundItem(a.path); l = c.layers.add(it);
   // the layer is in the comp from here on: a call that fails takes it out again, or every failed try (fades longer
   // than the sound, a file with nothing to measure) left one more behind
-  try { return placeSfx(a, c, it, l, align); } catch (e) { safe(function () { l.remove(); }); throw e; }
+  dropOnFail(l);
+  return placeSfx(a, c, it, l, align);
 };
 
 function placeSfx(a: Args["add_sfx"], c: CompItem, it: FootageItem, l: AVLayer, align: string): Obj {
@@ -210,12 +221,12 @@ function placeSfx(a: Args["add_sfx"], c: CompItem, it: FootageItem, l: AVLayer, 
   // lead_in: how much of the sound to keep before the hit (a long build-up can swamp what comes before); a cut head
   // gets a short fade so it does not click. max_duration counts from the hit when aligning a peak, so a trim never
   // removes the moment the sound was placed for.
-  if (has(a, "lead_in") && hit - a.lead_in > l.inPoint + 1e-6) {
+  if (has(a, "lead_in") && hit - a.lead_in > inOf(l) + 1e-6) {
     setIn(l, Math.max(0, snapT(c, hit - a.lead_in)));
     if (!fi) fi = Math.min(0.02, a.lead_in);
   }
-  if (has(a, "max_duration")) l.outPoint = Math.min(l.outPoint, (align === "peak" ? hit : l.inPoint) + a.max_duration);
-  s = l.inPoint; e = l.outPoint;
+  if (has(a, "max_duration")) setOut(l, Math.min(outOf(l), (align === "peak" ? hit : inOf(l)) + a.max_duration));
+  s = inOf(l); e = outOf(l);
   if (fi + fo > e - s) fail("BAD_ARGS", "fade_in + fade_out is longer than the sound", "Shorten fade_in / fade_out, or raise max_duration");
   lv = l.property("ADBE Audio Group").property("ADBE Audio Levels");
   if (fi > 0 || fo > 0) {
@@ -283,7 +294,7 @@ var CUE_DRAW_ON: { [matchName: string]: number } = { "ADBE Vector Trim Start": 1
 // The sound cues of one layer, from its keyframes.
 function layerCues(l: AVLayer, c: CompItem, push: PushCue): void {
   var fd = c.frameDuration, small = Math.min(c.width, c.height), kind = layerKind(l), segs, i, s, f, p, ps: Prop[], k, v0, v1, mx;
-  if (l.inPoint > 0.05) push(l, l.inPoint, "appear", "pop", 0.35);
+  if (inOf(l) > 0.05) push(l, inOf(l), "appear", "pop", 0.35);
   p = safe(function () { return tp(l, "ADBE Position"); });
   if (p && !p.dimensionsSeparated && p.numKeys >= 2) {
     segs = segments(p);
@@ -372,7 +383,7 @@ C.find_sound_cues = function (a: Args["find_sound_cues"]) {
     l = c.layer(i);
     if (!l.enabled || safe(function () { return l.guideLayer; }) || /^Audio Amplitude/.test(l.name) || l instanceof LightLayer) continue;
     if (safe(function () { return l.hasAudio && !l.hasVideo; })) continue;
-    if (l.outPoint < c.duration - fd / 2) ends[Math.round(l.outPoint / fd)] = true;
+    if (outOf(l) < c.duration - fd / 2) ends[Math.round(outOf(l) / fd)] = true;
     if (has(a, "layer_ids") && !pick[l.id]) continue;
     layerCues(l, c, push);
   }
@@ -540,10 +551,10 @@ C.duck_music = function (a: Args["duck_music"]) {
     for (i = 0; i < triggers.length; i++) {
       l = triggers[i];
       needInComp(l, c, "under_layer_ids: layer");
-      if (mode === "loudness" || (mode === "auto" && l.outPoint - l.inPoint > 2)) {
+      if (mode === "loudness" || (mode === "auto" && outOf(l) - inOf(l) > 2)) {
         sp = audibleSpans(l); // long layers (voice-over): only where they are actually heard
         for (j = 0; j < sp.length; j++) spans.push(sp[j]);
-      } else spans.push([Math.max(0, l.inPoint), Math.min(c.duration, l.outPoint)]);
+      } else spans.push([Math.max(0, inOf(l)), Math.min(c.duration, outOf(l))]);
     }
     spans = mergeSpans(spans, att + rel);
     // the ducks are markers on the music, read by one expression: volume keys keep working under it, and a duck is
@@ -581,8 +592,8 @@ C.duck_music = function (a: Args["duck_music"]) {
   res = { music_layer: layerRef(music) };
   if (!dipsOnly) {
     // how much of the music is ducked: past half, ducking is just a lower level that pumps
-    for (i = 0; i < spans.length; i++) cover += Math.min(spans[i][1], music.outPoint) - Math.max(spans[i][0], music.inPoint);
-    cover = Math.max(0, Math.min(1, cover / Math.max(c.frameDuration, music.outPoint - music.inPoint)));
+    for (i = 0; i < spans.length; i++) cover += Math.min(spans[i][1], outOf(music)) - Math.max(spans[i][0], inOf(music));
+    cover = Math.max(0, Math.min(1, cover / Math.max(c.frameDuration, outOf(music) - inOf(music))));
     res.ducks = spans.length; res.spans = spans.slice(0, 100); res.coverage = Math.round(cover * 100) / 100; res.amount = amount; res.replaced = removed;
     if (quiet) res.ignored_quiet = quiet;
     if (cover > 0.5) res.note = "The ducks cover " + Math.round(cover * 100) + "% of the music: set its volume lower instead, or duck only under the hero sounds (under_layer_ids, or a higher min_level)";

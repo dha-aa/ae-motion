@@ -47,31 +47,32 @@ C.create_comp = function (a: Args["create_comp"]) {
 
 C.set_comp = function (a: Args["set_comp"]) {
   need(a, ["comp_id"]);
-  var c = getComp(a.comp_id), wa = a.work_area, ws, wd, ri, known = false;
+  var c = getComp(a.comp_id), wa = a.work_area, ws = 0, wd = 0, ri, known = false, dur = has(a, "duration") ? a.duration : c.duration, ows = c.workAreaStart, owd = c.workAreaDuration;
+  if (wa) {
+    ws = has(wa, "start") ? wa.start : ows;
+    wd = has(wa, "duration") ? wa.duration : (has(wa, "start") ? Math.min(owd, dur - ws) : owd);
+    if (ws < 0 || wd <= 0 || ws + wd > dur + EPS) fail("BAD_ARGS", "work_area must fit inside the comp (0 to " + dur + " s)", "Lengthen the comp (duration, in the same call) or shorten the work area");
+  }
   if (has(a, "renderer")) {
     for (ri = 0; ri < c.renderers.length; ri++) { if (c.renderers[ri] === a.renderer) known = true; }
     if (!known) fail("BAD_ARGS", "Unknown renderer: " + a.renderer, "Installed: " + c.renderers.join(", "));
-    c.renderer = a.renderer!;
+    put(c, "renderer", a.renderer);
   }
-  if (has(a, "name")) c.name = a.name;
-  if (has(a, "width")) c.width = a.width;
-  if (has(a, "height")) c.height = a.height;
-  if (has(a, "fps")) c.frameRate = a.fps;
-  if (has(a, "pixel_aspect")) c.pixelAspect = a.pixel_aspect;
-  if (a.bg_color) c.bgColor = [a.bg_color[0], a.bg_color[1], a.bg_color[2]];
-  if (has(a, "duration")) c.duration = a.duration;
+  if (has(a, "name")) put(c, "name", a.name);
+  if (has(a, "width")) put(c, "width", a.width);
+  if (has(a, "height")) put(c, "height", a.height);
+  if (has(a, "fps")) put(c, "frameRate", a.fps);
+  if (has(a, "pixel_aspect")) put(c, "pixelAspect", a.pixel_aspect);
+  if (a.bg_color) put(c, "bgColor", [a.bg_color[0], a.bg_color[1], a.bg_color[2]]);
+  if (has(a, "duration") || wa) onFail(function () { setWorkArea(c, ows, owd); }); // runs after the old duration is back
+  if (has(a, "duration")) put(c, "duration", a.duration);
   // the comp switch: layers with motion_blur (set_layer) only render blurred while this is on
-  if (has(a, "motion_blur")) c.motionBlur = a.motion_blur;
-  if (has(a, "shutter_angle")) c.shutterAngle = a.shutter_angle;
-  if (has(a, "shutter_phase")) c.shutterPhase = a.shutter_phase;
+  if (has(a, "motion_blur")) put(c, "motionBlur", a.motion_blur);
+  if (has(a, "shutter_angle")) put(c, "shutterAngle", a.shutter_angle);
+  if (has(a, "shutter_phase")) put(c, "shutterPhase", a.shutter_phase);
   // likewise the comp switch for layer frame blending (set_layer frame_blending)
-  if (has(a, "frame_blending")) c.frameBlending = a.frame_blending;
-  if (wa) {
-    ws = has(wa, "start") ? wa.start : c.workAreaStart;
-    wd = has(wa, "duration") ? wa.duration : c.workAreaDuration;
-    if (ws < 0 || wd <= 0 || ws + wd > c.duration + EPS) fail("BAD_ARGS", "work_area must fit inside the comp (0 to " + c.duration + " s)", "Lengthen the comp first (set_comp duration) or shorten the work area");
-    setWorkArea(c, ws, wd);
-  }
+  if (has(a, "frame_blending")) put(c, "frameBlending", a.frame_blending);
+  if (wa) setWorkArea(c, ws, wd);
   return compInfo(c, false);
 };
 
@@ -101,15 +102,20 @@ function interpret(it: _ItemClasses, a: Interp, skipped: Obj[]): void {
 
 // A folder by id, or the top-level folder with that name (created when missing).
 function folderFor(ref: number | string): FolderItem {
-  var p = app.project, it, i;
+  var p = app.project, it, i, made: FolderItem;
   if (typeof ref === "number") {
     it = getItem(ref);
     if (!(it instanceof FolderItem)) fail("BAD_ARGS", "Item " + ref + " is not a folder", "Pass a folder id or a folder name");
     return it as FolderItem;
   }
   for (i = 1; i <= p.numItems; i++) { it = p.item(i); if (it instanceof FolderItem && it.name === ref && it.parentFolder === p.rootFolder) return it; }
-  return p.items.addFolder(ref);
+  made = p.items.addFolder(ref);
+  onFail(function () { made.remove(); });
+  return made;
 }
+
+// Take an imported item out again if a later file of the same call fails.
+function dropItemOnFail(it: _ItemClasses): void { onFail(function () { it.remove(); }); }
 
 C.import_footage = function (a: Args["import_footage"]) {
   var list: string[] = [], opts: any[] = [], out: Obj[] = [], skipped: Obj[] = [], missing: string[] = [], i, f, io, it: any, type, folder: FolderItem | null = null, res: Obj, lf: any;
@@ -136,6 +142,7 @@ C.import_footage = function (a: Args["import_footage"]) {
   if (has(a, "folder")) folder = folderFor(a.folder);
   for (i = 0; i < opts.length; i++) {
     it = app.project.importFile(opts[i]);
+    dropItemOnFail(it);
     if (has(a, "name")) it.name = a.name;
     interpret(it, a, skipped);
     if (folder) {
@@ -155,22 +162,27 @@ C.import_footage = function (a: Args["import_footage"]) {
 
 C.set_item = function (a: Args["set_item"]) {
   need(a, ["item_id"]);
-  var it = getItem(a.item_id), skipped: Obj[] = [], f, res: Obj;
+  var it = getItem(a.item_id), skipped: Obj[] = [], f, res: Obj, into: FolderItem | null = a.folder === null ? app.project.rootFolder : null, was: File | null;
   if (hasInterp(a) && !(it instanceof FootageItem)) fail("BAD_ARGS", "fps, loop and alpha are footage settings; item " + a.item_id + " is a " + itemType(it), "Use set_comp to change a comp's frame rate");
   if (has(a, "file")) {
     if (!(it instanceof FootageItem) || it.mainSource instanceof SolidSource) fail("BAD_ARGS", "file swaps a footage item's file; item " + a.item_id + " is not file footage", "Use replace_source to swap a layer's source for another item");
     f = new File(a.file);
     if (!f.exists) fail("NOT_FOUND", "File not found: " + a.file, "Check the path; paths must be inside the allowed folders (AE_MCP_ALLOWED_DIRS)");
-    if (a.sequence === true) it.replaceWithSequence(f, false); else it.replace(f);
   } else if (has(a, "sequence")) fail("BAD_ARGS", "sequence goes with file");
-  if (has(a, "name")) it.name = a.name;
-  if (has(a, "comment")) it.comment = a.comment;
-  if (has(a, "label")) it.label = a.label;
-  if (a.folder === null) it.parentFolder = app.project.rootFolder;
-  else if (has(a, "folder")) {
+  if (has(a, "folder")) {
     if (a.folder === a.item_id || (typeof a.folder === "string" && it instanceof FolderItem && it.name === a.folder && it.parentFolder === app.project.rootFolder)) fail("BAD_ARGS", "A folder cannot go inside itself", "Pass another folder, or null for the top level");
-    it.parentFolder = folderFor(a.folder);
+    into = folderFor(a.folder);
   }
+  // every argument is checked: change the item (the file first, it brings its own name)
+  if (f) {
+    was = (it as FootageItem).file;
+    if (was) onFail(function () { (it as FootageItem).replace(was!); });
+    if (a.sequence === true) (it as FootageItem).replaceWithSequence(f, false); else (it as FootageItem).replace(f);
+  }
+  if (has(a, "name")) put(it, "name", a.name);
+  if (has(a, "comment")) put(it, "comment", a.comment);
+  if (has(a, "label")) put(it, "label", a.label);
+  if (into) put(it, "parentFolder", into);
   interpret(it, a, skipped);
   res = itemInfo(it);
   if (has(a, "comment")) res.comment = it.comment;

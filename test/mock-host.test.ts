@@ -185,7 +185,7 @@ for (const [shifts, keeps] of [[true, true], [true, false], [false, true], [fals
     const r = w.call("delete_range", { comp_id: c.id, start: 3, end: 5, ripple: false }); ok(r);
     near(A.outPoint, 3); const second = c._layers.find((l) => l.id === r.result.split[0].second); near(second.inPoint, 5); near(second.outPoint, 10);
     near(C.inPoint, 5); near(C.outPoint, 8); near(D.inPoint, 6); near(D.outPoint, 9);
-    assert.equal(r.result.shifted.length, 0);
+    assert.equal(r.result.shifted, undefined, "empty lists are left out"); assert.equal(r.result.skipped_locked, undefined);
   });
 
   t(`shift_layers moves in/out together (${tag})`, () => {

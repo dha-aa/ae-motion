@@ -75,7 +75,7 @@ C.get_comp = function (a: Args["get_comp"]) {
     l = c.layer(i); k = layerKind(l); kinds[k] = (kinds[k] || 0) + 1;
     if (q && l.name.toLowerCase().indexOf(q) === -1) continue;
     if (a.kind && k !== a.kind) continue;
-    if (has(a, "at") && (a.at < l.inPoint - 1e-6 || a.at >= l.outPoint - 1e-6)) continue;
+    if (has(a, "at") && (a.at < inOf(l) - 1e-6 || a.at >= outOf(l) - 1e-6)) continue;
     if (n++ < off || full || rows.length >= lim) continue;
     row = layerBrief(l as AVLayer, c); room -= jsonSize(row) + 1;
     if (room < 0 && rows.length) { full = true; continue; } // always at least one layer; the rest are only counted
@@ -96,9 +96,11 @@ C.get_layer = function (a: Args["get_layer"]) {
   return { layers: out };
 };
 
+var DETAIL_LISTS = ["expressions", "effects", "masks", "num_markers", "track_matte", "bounds"];
+
 function layerDetail(l: AVLayer, time: number): Obj {
   var o: Obj = layerInfo(l), names = ["anchor", "position", "scale", "rotation", "opacity"], i, p, v, fx, eff;
-  o.transform = {}; o.expressions = [];
+  o.transform = {}; o.expressions = []; // what a layer has none of is left out at the end
   for (i = 0; i < names.length; i++) {
     try {
       p = resolvePath(l, names[i]); v = safeVal(p, time);
@@ -112,7 +114,7 @@ function layerDetail(l: AVLayer, time: number): Obj {
   });
   o.effects = []; fx = l.property("ADBE Effect Parade");
   if (fx) for (i = 1; i <= fx.numProperties; i++) { eff = fx.property(i); o.effects.push({ index: i, name: eff.name, match_name: eff.matchName, enabled: eff.enabled }); }
-  try { o.num_markers = l.property("ADBE Marker").numKeys; } catch (e2) { o.num_markers = 0; }
+  o.num_markers = safe(function () { return l.property("ADBE Marker").numKeys; });
   o.masks = safe(function () {
     var ms = l.property("ADBE Mask Parade"), out: Obj[] = [], k, m;
     if (!ms) return out;
@@ -127,6 +129,7 @@ function layerDetail(l: AVLayer, time: number): Obj {
     if (!l.hasTrackMatte) return null;
     return { type: matteTypeName(l.trackMatteType), matte_layer_id: safe(function () { return l.trackMatteLayer!.id; }) };
   });
+  for (i = 0; i < DETAIL_LISTS.length; i++) { v = o[DETAIL_LISTS[i]]; if (!v || v.length === 0) delete o[DETAIL_LISTS[i]]; }
   return o;
 }
 
@@ -134,6 +137,8 @@ C.list_properties = function (a: Args["list_properties"]) {
   need(a, ["layer_id"]);
   var l = getLayer(a.layer_id), root: PropertyGroup = l, maxDepth = a.depth === undefined ? 3 : a.depth;
   if (a.group_path) root = resolvePath<PropertyGroup>(l, a.group_path);
+  // a path to one property (scale, a slider) is that property's own row; it used to be an empty list
+  if ((root as any).propertyType === PropertyType.PROPERTY) return { properties: [propRow(root, a.time || 0, a.all === true)] };
   // a group_path straight into a skipped group (e.g. Material Options) lists it
   return { properties: walk(root, 1, maxDepth, a.time || 0, a.all === true || (a.group_path && WALK_SKIP[root.matchName] === 1)) };
 };

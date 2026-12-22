@@ -63,7 +63,27 @@ function coerce(prop: Prop, v: any): any {
   if (t === V.OneD && typeof v === "number") checkDropdownValue(prop, v);
   if (t === V.COLOR && v instanceof Array && v.length === 3) return rgba(v);
   if (typeof v === "number" && prop.matchName === "ADBE Audio Levels") return [v, v];
+  checkForm(prop, v);
   return v;
+}
+
+// A number for a one-number property, a list for the others, inside the property's range. After Effects refuses these
+// too, but only once the command is changing things and in words that do not say what the property takes.
+function checkForm(p: Prop, v: any): void {
+  var t = p.propertyValueType, V = PropertyValueType, n = t === V.OneD ? 1 : (t === V.TwoD || t === V.TwoD_SPATIAL ? 2 : (t === V.ThreeD || t === V.ThreeD_SPATIAL ? 3 : (t === V.COLOR ? 4 : 0)));
+  if (n === 1 && v instanceof Array) fail("BAD_ARGS", p.name + " takes one number, not " + JSON.stringify(v));
+  if (n > 1 && (!(v instanceof Array) || v.length < 2)) fail("BAD_ARGS", p.name + " takes " + (n === 4 ? "a color [r,g,b]" : (n === 3 ? "[x,y,z]" : "[x,y]")) + ", not " + JSON.stringify(v));
+  checkRange(p, v);
+}
+
+function checkRange(p: Prop, v: any): void {
+  var lo, hi;
+  if (typeof v !== "number") return;
+  lo = safe(function () { return p.hasMin === true ? p.minValue : undefined; });
+  hi = safe(function () { return p.hasMax === true ? p.maxValue : undefined; });
+  if ((lo !== undefined && v < lo) || (hi !== undefined && v > hi)) {
+    fail("BAD_ARGS", p.name + " cannot be " + v + ": it takes " + (hi === undefined ? lo + " or more" : (lo === undefined ? hi + " or less" : lo + " to " + hi)));
+  }
 }
 
 // ---------- springs ----------
@@ -318,16 +338,10 @@ function setAll(sets: PropSet[], t: number | null, undo: (() => void)[], hint: s
 
 // Fail if setAt could not give p this value. The range is checked too: After Effects refuses a number outside it.
 function needSettable(p: Prop, v: any, t?: number | null): void {
-  var lo, hi;
   if (t !== null && t !== undefined) {
     if (!p.canVaryOverTime) fail("BAD_ARGS", "Property is not keyframable", "Set it with set_property (no time); list_properties shows which properties take keys");
   } else if (p.numKeys > 0) fail("BAD_ARGS", "Property is animated; pass time to set a keyframe", "Use camera_move or set_keyframes to change animation");
-  if (typeof v !== "number") return;
-  lo = safe(function () { return p.hasMin === true ? p.minValue : undefined; });
-  hi = safe(function () { return p.hasMax === true ? p.maxValue : undefined; });
-  if ((lo !== undefined && v < lo) || (hi !== undefined && v > hi)) {
-    fail("BAD_ARGS", p.name + " cannot be " + v, "Pass " + (hi === undefined ? lo + " or more" : (lo === undefined ? hi + " or less" : lo + " to " + hi)));
-  }
+  checkRange(p, v);
 }
 
 function clearKeysBetween(p: Prop, t0: number, t1: number): void {

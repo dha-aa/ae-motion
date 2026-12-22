@@ -128,9 +128,9 @@ function axisDistance(l: Layer, other: Layer, t: number): number {
 }
 
 // Lens maths assumes a 36 mm film width: zoom px = focal length x comp width / 36.
-function camInfo(l: CameraLayer, t: number): Obj {
-  var comp = l.containingComp, W = comp.width, H = comp.height, z = camOpt(l, "ADBE Camera Zoom").valueAtTime(t, false), o: Obj = {}, k: any, iris: Obj = {};
-  o.layer = layerInfo(l as unknown as AVLayer);
+function camInfo(l: CameraLayer, t: number, withIris?: boolean): Obj {
+  var comp = l.containingComp, W = comp.width, H = comp.height, z = camOpt(l, "ADBE Camera Zoom").valueAtTime(t, false), o: Obj = {}, k: any, iris: Obj = {}, i: string;
+  o.layer = layerRef(l);
   o.two_node = isTwoNode(l);
   o.zoom = z;
   o.focal_length_mm = z * 36 / W;
@@ -143,31 +143,41 @@ function camInfo(l: CameraLayer, t: number): Obj {
   for (k in IRIS) {
     if (IRIS.hasOwnProperty(k)) iris[k] = safe(function () { return camOpt(l, IRIS[k]).valueAtTime(t, false); });
   }
-  o.iris = iris;
+  if (withIris || o.depth_of_field) o.iris = iris; // it only shapes the blur of depth of field
   k = xformInfo(l, t);
   o.position = k.position; o.point_of_interest = k.point_of_interest; o.orientation = k.orientation; o.rotation = k.rotation;
-  o.driven_by = {
+  // only what something drives: a property not named here is static
+  k = {
     position: driveOf(tp(l, "ADBE Position")), point_of_interest: driveOf(tp(l, "ADBE Anchor Point")), roll: driveOf(tp(l, "ADBE Rotate Z")),
     zoom: driveOf(camOpt(l, "ADBE Camera Zoom")), focus_distance: driveOf(camOpt(l, "ADBE Camera Focus Distance"))
   };
+  for (i in k) { if (k.hasOwnProperty(i) && k[i] !== "static") { if (!o.driven_by) o.driven_by = {}; o.driven_by[i] = k[i]; } }
   return o;
 }
 
 function lightInfo(l: LightLayer, t: number): Obj {
   var g = l.property("ADBE Light Options Group"), o: Obj = {}, k: any, name = "unknown", ft = safe(function () { return g.property("ADBE Light Falloff Type").valueAtTime(t, false); });
   for (k in LIGHTTYPES) { if (LIGHTTYPES.hasOwnProperty(k) && (LightType as any)[LIGHTTYPES[k]] === l.lightType) name = k; }
-  o.layer = layerInfo(l as unknown as AVLayer);
+  o.layer = layerRef(l);
   o.light_type = name;
   o.intensity = safe(function () { return g.property("ADBE Light Intensity").valueAtTime(t, false); });
-  o.color = safe(function () { return copyArr(g.property("ADBE Light Color").valueAtTime(t, false)); });
-  o.cone_angle = safe(function () { return g.property("ADBE Light Cone Angle").valueAtTime(t, false); });
-  o.cone_feather = safe(function () { return g.property("ADBE Light Cone Feather 2").valueAtTime(t, false); });
+  o.color = safe(function () { return copyArr(g.property("ADBE Light Color").valueAtTime(t, false)).slice(0, 3); });
+  // what this light has: a cone on spots, a falloff's distances with a falloff, a shadow's look with shadows on
+  if (l.lightType === LightType.SPOT) {
+    o.cone_angle = safe(function () { return g.property("ADBE Light Cone Angle").valueAtTime(t, false); });
+    o.cone_feather = safe(function () { return g.property("ADBE Light Cone Feather 2").valueAtTime(t, false); });
+  }
+  if (l.lightType === LightType.AMBIENT) return o; // it lights everything alike, from nowhere
   o.falloff = ft === 3 ? "inverse_square_clamped" : (ft === 2 ? "smooth" : "none");
-  o.falloff_radius = safe(function () { return g.property("ADBE Light Falloff Start").valueAtTime(t, false); });
-  o.falloff_distance = safe(function () { return g.property("ADBE Light Falloff Distance").valueAtTime(t, false); });
+  if (o.falloff !== "none") {
+    o.falloff_radius = safe(function () { return g.property("ADBE Light Falloff Start").valueAtTime(t, false); });
+    o.falloff_distance = safe(function () { return g.property("ADBE Light Falloff Distance").valueAtTime(t, false); });
+  }
   o.casts_shadows = safe(function () { return g.property("ADBE Casts Shadows").valueAtTime(t, false) ? true : false; });
-  o.shadow_darkness = safe(function () { return g.property("ADBE Light Shadow Darkness").valueAtTime(t, false); });
-  o.shadow_diffusion = safe(function () { return g.property("ADBE Light Shadow Diffusion").valueAtTime(t, false); });
+  if (o.casts_shadows) {
+    o.shadow_darkness = safe(function () { return g.property("ADBE Light Shadow Darkness").valueAtTime(t, false); });
+    o.shadow_diffusion = safe(function () { return g.property("ADBE Light Shadow Diffusion").valueAtTime(t, false); });
+  }
   k = xformInfo(l, t);
   o.position = k.position; o.point_of_interest = k.point_of_interest; o.orientation = k.orientation; o.rotation = k.rotation;
   return o;
