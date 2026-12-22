@@ -171,7 +171,8 @@ check("get_project and get_comp return what fits in one reply, with next_offset 
   const rest = await call("get_comp", { comp_id: comp, limit: 500, offset: page.next_offset });
   expect(page.next_offset === page.layers.length && page.layers.length + rest.layers.length === 300, "two pages hold all 300 layers", [page.next_offset, page.layers.length, rest.layers.length]);
   const p = await call("get_project");
-  expect(p.layers_listed === false && p.items.some((x: Json) => x.id === comp), "get_project lists the comp without its layers", p.layers_listed);
+  const it = p.items.find((x: Json) => x.id === comp);
+  expect(it && !it.layers && (p.layers_listed === false || (it.layers_listed === false && it.num_layers === 300)), "get_project lists the comp without its layers", [p.layers_listed, it?.num_layers]);
 });
 
 check("get_keyframes gives an unanimated value before its expression", async () => {
@@ -205,7 +206,7 @@ check("find_fonts pages through every installed font once; fonts installed twice
   expect(seen.size === total, "the pages together list total fonts", { listed: seen.size, total });
 });
 
-check("text ranges: part styling sticks (stroke too), reads back, and new text clears it", async () => {
+check("text ranges: part styling sticks (stroke too), reads back, and new text keeps it", async () => {
   const t = (await call("add_layer", { comp_id: comp, kind: "text", options: { name: "R", text: "Make every frame count", text_style: { size: 60 } } })).id;
   await call("set_text", { layer_id: t, ranges: [{ match: "every", color: [1, 0.5, 0], size: 80 }, { start: 17, stroke_color: [0, 0, 1], stroke_width: 3 }] });
   const g = await call("get_text", { layer_id: t });
@@ -213,7 +214,13 @@ check("text ranges: part styling sticks (stroke too), reads back, and new text c
   expect(g.size === 60 && every?.size === 80 && JSON.stringify(every?.color) === "[1,0.5,0]", "every: size 80, orange; layer size 60", g);
   expect(count?.stroke === true && count?.stroke_width === 3, "count: stroke on (needs applyStroke set explicitly)", g);
   const r = await call("set_text", { layer_id: t, text: "Make every second count" });
-  expect(r.ranges_cleared === true && (await call("get_text", { layer_id: t })).ranges === undefined, "new text clears part styling", r);
+  expect(r.ranges_cleared === undefined && r.ranges.length === 2 && r.ranges[0].text === "every" && r.ranges[0].size === 80 && r.ranges[1].text === "count" && r.ranges[1].stroke_width === 3, "new text keeps the styled words", r);
+  expect(JSON.stringify(r.ranges[1].stroke_color) === "[0,0,1]" && JSON.stringify((await call("get_text", { layer_id: t })).ranges) === JSON.stringify(r.ranges), "as get_text shows them", r);
+  const p = (await call("add_layer", { comp_id: comp, kind: "text", options: { name: "P", text: "$49", text_style: { size: 40, color: [1, 0.7, 0.2] } } })).id;
+  await call("set_text", { layer_id: p, ranges: [{ start: 1, size: 120, color: [1, 1, 1], tracking: -20, baseline_shift: -5, horizontal_scale: 90, all_caps: true, faux_bold: true }] });
+  const before = (await call("get_text", { layer_id: p })).ranges[0], after = (await call("set_text", { layer_id: p, text: "$39" }));
+  expect(after.skipped === undefined && JSON.stringify({ ...before, text: "39" }) === JSON.stringify(after.ranges[0]), "$49 to $39: the digits keep every field", [before, after]);
+  expect((await call("set_text", { layer_id: p, text: "$" })).ranges_cleared === true, "no styled part left is said");
 });
 
 check("import_footage: a sequence conforms to fps into a folder; a still refuses fps; set_item renames and moves", async () => {
@@ -464,6 +471,44 @@ check("a new camera sits in front of the comp (negative z) and a dolly in moves 
   await call("camera_move", { layer_id: cam, type: "dolly", start: 0, duration: 2, distance: 500 });
   const k = (await call("get_keyframes", { layer_id: cam, path: "position" })).keys;
   expect(k.length >= 2 && k[k.length - 1].v[2] > k[0].v[2], "z increases (towards the comp)", k);
+});
+
+check("set_camera changes nothing when part of the call fails", async () => {
+  const cam = (await call("add_layer", { comp_id: comp, kind: "camera", options: { name: "Cam" } })).id, other = await newComp("another comp");
+  const far = (await call("add_layer", { comp_id: other, kind: "null", options: { name: "Far" } })).id, here = (await call("add_layer", { comp_id: comp, kind: "null", options: { name: "Here", position: [900, 500, 0] } })).id;
+  const before = JSON.stringify(await call("get_camera", { layer_id: cam }));
+  const change = { layer_id: cam, name: "New", zoom: 500, position: [5, 5, -500] };
+  for (const bad of [{ focus_on_layer_id: far }, { look_at_layer_id: far }, { two_node: false, look_at_layer_id: here }, { iris_roundness: 5000 }]) {
+    await callError("set_camera", { ...change, ...bad });
+    const now = JSON.stringify(await call("get_camera", { layer_id: cam }));
+    expect(now === before, `the camera is as it was after ${JSON.stringify(bad)}`, now);
+  }
+  const done = await call("set_camera", { ...change, look_at_layer_id: here, follow: true });
+  expect(done.zoom === 500 && done.layer.name === "New" && done.driven_by.point_of_interest === "look-at", "a good call changes all of it", done);
+  expectNear(done.position, [5, 5, -500], "position");
+});
+
+check("set_light and set_3d change nothing when After Effects refuses part of the call", async () => {
+  const light = (await call("add_layer", { comp_id: comp, kind: "light", options: { name: "Key", light_type: "spot" } })).id, card = await solid("Card");
+  const state = async (id: number) => JSON.stringify([await call("get_layer", { layer_id: id }), await call("list_properties", { layer_id: id, depth: 3, all: true })]);
+  for (const time of [undefined, 1]) {
+    const at = time === undefined ? {} : { time };
+    for (const bad of [{ falloff_distance: 900 }, { light_type: "point", point_of_interest: [1, 2, 3] }, { light_type: "ambient" }]) {
+      const before = await state(light);
+      const e = await callError("set_light", { layer_id: light, ...at, name: "New", intensity: 150, color: [1, 0, 0], position: [3, 4, 5], ...bad });
+      const now = await state(light);
+      expect(e.code === "BAD_ARGS" && e.hint.length > 0 && now === before, `the light is as it was after ${JSON.stringify({ ...at, ...bad })}`, [e, before, now]);
+    }
+  }
+  const moving = await solid("Moving"); await call("set_keyframes", { layer_id: moving, path: "position", keys: [{ t: 0, v: [0, 0] }, { t: 2, v: [100, 0] }] });
+  for (const [id, bad] of [[moving, { position: [1, 2, 3] }], [card, { material: { ambient: 500 } }], [card, { three_d: false }]] as [number, Json][]) {
+    const before = await state(id);
+    await callError("set_3d", { layer_id: id, orientation: [1, 2, 3], scale: [50, 50, 50], ...bad });
+    const now = await state(id);
+    expect(now === before, `the layer is as it was after ${JSON.stringify(bad)}`, [before, now]);
+  }
+  const done = await call("set_light", { layer_id: light, light_type: "point", falloff: "smooth", falloff_distance: 900, intensity: 150, time: 1 });
+  expect(done.light_type === "point" && done.falloff === "smooth" && done.intensity === 150, "a good call changes all of it", done);
 });
 
 check("set_3d places a layer in depth", async () => {

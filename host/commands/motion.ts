@@ -234,7 +234,7 @@ C.text_reveal = function (a: Args["text_reveal"]) {
   safe(function () { sel.property("ADBE Text Range Type2").setValue(REVEAL_BASED[by]); });
   amount = sel.property("ADBE Text Expressible Amount");
   amount.expression = revealExpr(Math.round(t0 * 1e4) / 1e4, d, st, phase === "out", REVEAL_ORDERS[a.order || "forward"], curve, n);
-  if (amount.expressionError) fail("AE_ERROR", "After Effects rejected the reveal expression: " + amount.expressionError);
+  if (amount.expressionError) fail("AE_ERROR", "After Effects rejected the reveal expression: " + amount.expressionError, "The text now has an unfinished animator: ask the user to undo this step in After Effects, then use animate on the whole layer");
   end = t0 + d + Math.max(0, n - 1) * st;
   // a mask along the text's baseline (rise) or cap line (drop) so letters slide out from behind a line
   if (a.mask && (style === "rise" || style === "drop")) {

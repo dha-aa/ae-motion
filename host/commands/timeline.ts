@@ -102,7 +102,7 @@ C.trim_comp = function (a: Args["trim_comp"]) {
   var c = getComp(a.comp_id), ls = layersOf(c), s, e, i, locked = [], mp = c.markerProperty, removed = 0, keep = [];
   if (a.to === "work_area") { s = c.workAreaStart; e = s + c.workAreaDuration; }
   else if (a.to === "layers") {
-    if (!ls.length) fail("BAD_ARGS", "The comp has no layers");
+    if (!ls.length) fail("BAD_ARGS", "The comp has no layers", "Use to: work_area, or add layers first");
     s = ls[0].inPoint; e = ls[0].outPoint;
     for (i = 1; i < ls.length; i++) { s = Math.min(s, ls[i].inPoint); e = Math.max(e, ls[i].outPoint); }
   } else fail("BAD_ARGS", "to must be work_area or layers");
@@ -210,7 +210,7 @@ C.update_marker = function (a: Args["update_marker"]) {
 C.align_to_markers = function (a: Args["align_to_markers"]) {
   need(a, ["layer_ids"]);
   var ls = pickLayers(a.layer_ids), comp = sameComp(ls), prop, first = has(a, "from_index") ? a.from_index : 1, out = [], i, mt, next;
-  if (has(a, "marker_layer_id")) { prop = getLayer(a.marker_layer_id).property("ADBE Marker"); if (getLayer(a.marker_layer_id).containingComp.id !== comp.id) fail("BAD_ARGS", "The marker layer is in a different comp"); }
+  if (has(a, "marker_layer_id")) { prop = getLayer(a.marker_layer_id).property("ADBE Marker"); needInComp(getLayer(a.marker_layer_id), comp, "marker_layer_id"); }
   else prop = comp.markerProperty;
   if (first < 1 || first - 1 + ls.length > prop.numKeys) fail("BAD_ARGS", "Need " + ls.length + " markers from marker " + first + ", found " + prop.numKeys, "Add markers with add_marker or pass fewer layers");
   assertUnlocked(ls);

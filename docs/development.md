@@ -168,6 +168,22 @@ node test/live/run.ts --yes --only spring               # checks whose name cont
 
 Each check gets its own comp. CI can't run them (no After Effects), so run them before a release and after any change to `host/` or `panel/`; when a mock gets a new quirk, add a live check for it. `scripts/mcp-client.ts` is the small stdio MCP client they use.
 
+## Evaluation with a model
+
+The tests check that the tools work; `test/eval/run.ts` checks that a model can use them. It builds a small fixed project in the running After Effects (`test/eval/fixture.ts`, no footage files), then runs Claude Code headless (`claude -p`, with only ae-motion's tools) once per task, with Claude Opus 5.6 (`--model` picks another):
+
+- `test/eval/questions.xml`: 10 read-only questions about the project, each with one exact answer.
+- `test/eval/builds.ts`: 6 small jobs in plain words, checked from what is in After Effects afterwards (bounds, values over time, pixels), whichever tools were used.
+
+```bash
+npm run build && node test/eval/run.ts --yes                 # replaces the open project; uses your Claude plan or API key
+node test/eval/run.ts --yes --only price                     # tasks whose name contains "price"
+```
+
+The report (`report.md` in the folder it prints, next to each task's full transcript) lists the calls, tool errors and what the model says slowed it down. That is usually worth more than the score: a task that passes after 30 calls, or the same complaint in several tasks, points at a tool to improve. Results vary a little from run to run, so look at more than one before concluding that a change helped. Not part of `npm test`.
+
+When you change the fixture, check the answers again, and that each job's check fails on the untouched comp and passes on a correct solution.
+
 ## Verification status
 
 Checked by hand on macOS with After Effects 26.3: every tool has been run against a real project, including real `aerender` renders with `render_status` and `render_cancel`, Save As and in-place saves, `import_footage` and `apply_preset`. The 3D camera, light and 3D layer tools were checked live: lens and depth-of-field setup, every move type (directions confirmed from rendered pixels), easing, rig create and remove with the animation preserved, shake, look-at, path, `set_3d` and `set_light` including materials, shadows and keyframes. Linking, the null options and all eleven 3D views were checked live too.

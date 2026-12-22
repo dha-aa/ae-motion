@@ -10,7 +10,7 @@ export function registerInspectTools(r: ToolRegistry): void {
 
   r.tool(
     "get_project",
-    "List project items with each comp's layers (id, name, kind, timing; left out when the page has too many: layers_listed false, use get_comp), the active comp id, AE version and project path. Filter by name (substring) or type; page with limit (200) / offset. If a newer ae-motion-mcp is known, an update field says how to update: tell the user.",
+    "List project items with each comp's layers (id, name, kind, timing; layers_listed false where they are left out, on a comp of over 100 or a page with too many: use get_comp), the active comp id, AE version and project path. Filter by name (substring) or type; page with limit (200) / offset. If a newer ae-motion-mcp is known, an update field says how to update: tell the user.",
     {
       name: z.string().optional().describe("Only items whose name contains this"), type: z.enum(["comp", "footage", "folder"]).optional().describe("Only this item type"),
       limit: z.number().int().min(1).max(500).optional().describe("Most items per page (default 200)"), offset: z.number().int().min(0).optional().describe("Items to skip (next_offset of the previous page)"),

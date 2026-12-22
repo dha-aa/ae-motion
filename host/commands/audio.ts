@@ -36,7 +36,7 @@ function amplitudeNull(audio: AVLayer, reuse: boolean): AVLayer {
     if (!audio.audioEnabled) audio.audioEnabled = true;
     setWorkArea(c, s, e - s);
     selectOnly(audio);
-    runMenu("Convert Audio to Keyframes", 0);
+    runMenu("Convert Audio to Keyframes", 0, "The loudness cannot be measured here; beat_markers works without it when you pass bpm");
     for (i = 1; i <= c.numLayers; i++) { if (!before[c.layer(i).id]) { made = c.layer(i) as AVLayer; break; } }
   } finally {
     for (i = 0; i < muted.length; i++) muted[i].audioEnabled = true;
@@ -175,7 +175,7 @@ function soundItem(path: string): FootageItem {
   if (!io.canImportAs(ImportAsType.FOOTAGE)) fail("BAD_ARGS", "File cannot be imported: " + path, "Use WAV, AIFF, MP3 or another format After Effects imports");
   io.importAs = ImportAsType.FOOTAGE;
   it = app.project.importFile(io);
-  if (!(it as FootageItem).hasAudio) { it.remove(); fail("BAD_ARGS", "File has no audio: " + path); }
+  if (!(it as FootageItem).hasAudio) { it.remove(); fail("BAD_ARGS", "File has no audio: " + path, "Pass a sound file (WAV, AIFF, MP3) or a video with an audio track"); }
   return it as FootageItem;
 }
 
@@ -495,7 +495,7 @@ function audioFade(l: AVLayer, t0: number, dur: number, out: boolean): number {
 
 // A layer that can fade: it has audio (fails otherwise, naming the layer).
 function needAudio(l: Layer): AVLayer {
-  if (!safe(function () { return (l as AVLayer).hasAudio === true; })) fail("BAD_ARGS", "Layer " + l.id + " (" + l.name + ") has no audio to fade");
+  if (!safe(function () { return (l as AVLayer).hasAudio === true; })) fail("BAD_ARGS", "Layer " + l.id + " (" + l.name + ") has no audio to fade", "Pass a layer with sound: audio, video with sound, or a precomp that holds some");
   return l as AVLayer;
 }
 
@@ -539,7 +539,7 @@ C.duck_music = function (a: Args["duck_music"]) {
     if (!triggers.length) fail("BAD_ARGS", "Nothing to duck under: no other audio layers" + (quiet ? " louder than " + minLevel + " dB (" + quiet + " quieter ones are ignored)" : ""), "Add voice-over or sound effects first, lower min_level, or pass under_layer_ids");
     for (i = 0; i < triggers.length; i++) {
       l = triggers[i];
-      if (l.containingComp !== c) fail("BAD_ARGS", "under_layer_ids must be in the music's comp");
+      needInComp(l, c, "under_layer_ids: layer");
       if (mode === "loudness" || (mode === "auto" && l.outPoint - l.inPoint > 2)) {
         sp = audibleSpans(l); // long layers (voice-over): only where they are actually heard
         for (j = 0; j < sp.length; j++) spans.push(sp[j]);

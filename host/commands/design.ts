@@ -30,9 +30,10 @@ function selectOnly(l: Layer): void {
   l.selected = true;
 }
 
-function runMenu(name: string, fallbackId: number): void {
+// hint: what to do when this After Effects lacks the command.
+function runMenu(name: string, fallbackId: number, hint: string): void {
   const id = app.findMenuCommandId(name) || fallbackId; // names are localized; the id is the fallback
-  if (!id) fail("UNSUPPORTED", "This After Effects version has no menu command named " + name);
+  if (!id) fail("UNSUPPORTED", "This After Effects version has no menu command named " + name, hint);
   app.executeCommand(id);
 }
 
@@ -54,9 +55,9 @@ C.align_layers = function (a: Args["align_layers"]) {
   if (a.to === "layer") {
     need(a, ["to_layer_id"]);
     const o = getLayer(a.to_layer_id!);
-    if (o.containingComp.id !== comp.id) fail("BAD_ARGS", "to_layer_id is in a different comp");
+    needInComp(o, comp, "to_layer_id");
     const ob = compBounds(o, t);
-    if (!ob) return fail("UNSUPPORTED", "The target layer is 3D, a camera or a light");
+    if (!ob) return fail("UNSUPPORTED", "The target layer is 3D, a camera or a light", "Align to a 2D layer, or to the comp (to: comp)");
     tr = ob;
   } else if (a.to === "selection") {
     tr = { left: b[0].left, top: b[0].top, right: b[0].right, bottom: b[0].bottom };
@@ -96,7 +97,7 @@ C.align_layers = function (a: Args["align_layers"]) {
 C.set_anchor = function (a: Args["set_anchor"]) {
   need(a, ["layer_id"]);
   const l = getLayer(a.layer_id), t = has(a, "time") ? a.time! : 0, an = tp(l, "ADBE Anchor Point");
-  if (!is2D(l) && !(l as AVLayer).threeDLayer) fail("BAD_ARGS", "Cameras and lights have no anchor point");
+  if (!is2D(l) && !(l as AVLayer).threeDLayer) fail("BAD_ARGS", "Cameras and lights have no anchor point", "Aim them with point_of_interest (set_camera, set_light)");
   if (an.numKeys > 0 || an.expressionEnabled) fail("BAD_ARGS", "The anchor point is animated or driven by an expression", "Clear its keys (set_keyframes) or expression (set_expression) first");
   let na: [number, number];
   if (a.point) na = [a.point[0], a.point[1]];
@@ -140,9 +141,9 @@ C.add_shape = function (a: Args["add_shape"]) {
 C.text_to_shapes = function (a: Args["text_to_shapes"]) {
   need(a, ["layer_id"]);
   const l = getLayer(a.layer_id), c = l.containingComp, n0 = c.numLayers;
-  if (!(l instanceof TextLayer)) fail("BAD_ARGS", "Layer is not a text layer");
+  if (!(l instanceof TextLayer)) fail("BAD_ARGS", "Layer " + l.id + " (" + l.name + ") is a " + layerKind(l) + " layer, not text", "get_comp with kind: text lists the text layers");
   selectOnly(l);
-  runMenu("Create Shapes from Text", 3781);
+  runMenu("Create Shapes from Text", 3781, "Ask the user to run Layer > Create > Create Shapes from Text, then read the comp with get_comp");
   if (c.numLayers !== n0 + 1 || l.index < 2) fail("AE_ERROR", "After Effects did not create the outline layer", "Check After Effects for an open dialog, then try again");
   const made = c.layer(l.index - 1);
   return { shape_layer: layerRef(made), groups: group(made, "ADBE Root Vectors Group").numProperties, text_layer: layerRef(l) };

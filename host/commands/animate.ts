@@ -179,7 +179,7 @@ C.copy_animation = function (a: Args["copy_animation"]) {
     l = getLayer(a.to_layer_ids[i]);
     if (l.locked) fail("BAD_ARGS", "Layer " + l.id + " is locked", "Unlock it with set_layer locked:false");
     dst = resolvePath(l, toPath);
-    if (dst === src) fail("BAD_ARGS", "A layer cannot copy onto its own property");
+    if (dst === src) fail("BAD_ARGS", "A layer cannot copy onto its own property", "Leave it out of to_layer_ids, or pass to_path");
     if (dst.propertyValueType !== src.propertyValueType) fail("BAD_ARGS", "Layer " + l.id + ": the target property has a different value type (" + vt(dst) + " vs " + vt(src) + ")", "Pick a to_path of the same type (list_properties shows value_type)");
     if (src.numKeys && src.keyTime(1) + dt + i * step < 0) fail("BAD_ARGS", "The offset would move keys before 0 s", "Use a later offset_seconds");
     targets.push({ layer: l, prop: dst });
