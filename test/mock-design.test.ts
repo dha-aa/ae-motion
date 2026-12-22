@@ -34,15 +34,18 @@ class Prop {
 
 // A TextDocument with per-character styling, as After Effects 24.3+ (verified in AE 26.3): a whole-document setter
 // styles every character, a getter reads the first one; characterRange(start, end) reads undefined where the range is
-// mixed and throws outside the text; new text takes the first character's style everywhere (part styling is lost);
-// superscript is read-only on a range.
+// mixed and throws outside the text; new text takes the first character's style everywhere, but the LAST paragraph's
+// alignment, indents and spacing (part styling is lost); superscript is read-only on a range; paragraph attributes are
+// set through a characterRange too (modelled per character).
 const CHAR_ATTRS = ["font", "fontSize", "fillColor", "applyFill", "strokeColor", "strokeWidth", "applyStroke", "fauxBold", "fauxItalic", "tracking", "baselineShift", "horizontalScale", "verticalScale", "fontCapsOption"];
+const PARA_ATTRS = ["justification", "firstLineIndent", "startIndent", "endIndent", "spaceBefore", "spaceAfter"];
 function makeDoc(text, style) {
-  const base = { fontCapsOption: 0, horizontalScale: 1, verticalScale: 1, baselineShift: 0, fauxItalic: false, applyStroke: false, strokeWidth: 1, fillColor: [1, 1, 1], ...style };
+  const base = { fontCapsOption: 0, horizontalScale: 1, verticalScale: 1, baselineShift: 0, fauxItalic: false, applyStroke: false, strokeWidth: 1, fillColor: [1, 1, 1],
+    justification: 1, firstLineIndent: 0, startIndent: 0, endIndent: 0, spaceBefore: 0, spaceAfter: 0, ...style };
   const doc = { _chars: [], _text: "" };
   const fill = (n, st) => { doc._chars = Array.from({ length: n }, () => ({ ...st })); };
-  Object.defineProperty(doc, "text", { enumerable: true, get: () => doc._text, set(v) { const first = { ...(doc._chars[0] || base) }; doc._text = v; fill(v.length, first); } });
-  for (const k of CHAR_ATTRS) {
+  Object.defineProperty(doc, "text", { enumerable: true, get: () => doc._text, set(v) { const first = { ...(doc._chars[0] || base) }, last = doc._chars[doc._chars.length - 1] || base; for (const k of PARA_ATTRS) first[k] = last[k]; doc._text = v; fill(v.length, first); } });
+  for (const k of [...CHAR_ATTRS, ...PARA_ATTRS]) {
     Object.defineProperty(doc, k, { enumerable: true, get: () => (doc._chars[0] || base)[k], set(v) { base[k] = v; for (const c of doc._chars) c[k] = v; } });
   }
   doc.text = text;
@@ -52,7 +55,7 @@ function makeDoc(text, style) {
     if (e === -1) e = doc._text.length;
     if (s < 0 || e > doc._text.length || s > e) throw new Error("Character index range is outside of TextDocument bounds.");
     const r = { characterStart: s, characterEnd: e };
-    for (const k of CHAR_ATTRS) {
+    for (const k of [...CHAR_ATTRS, ...PARA_ATTRS]) {
       Object.defineProperty(r, k, {
         get() { const vals = doc._chars.slice(s, e).map((c) => JSON.stringify(c[k])); return vals.length && vals.every((v) => v === vals[0]) ? doc._chars[s][k] : undefined; },
         set(v) { for (let i = s; i < e; i++) doc._chars[i][k] = v; },
@@ -422,7 +425,7 @@ t("set_text keeps part styling when the text changes: same words, the word that 
     ["Save 40% today", ".....AAA......", "Save 50% today", ".....AAA......"], ["Save 40% today", ".....AAA......", "Get 50% off", "....AAA...."],
     ["Save 40% today", ".....AAA......", "Today only: save 40% more", "."], ["Save 40%", ".....AAA", "Save 40% now", ".....AAA...."], ["Save 40%", ".....AAA", "Save up to half", ".....AAAAAAAAAA"],
     ["Save 40% today", ".....AAA......", "Save today", ".........."], ["one two three", "....AAA.BBBBB", "two three one", "AAA.BBBBB...."], ["Hello world", "......AAAAA", "Goodbye cruel world", "..............AAAAA"],
-    ["Big\rsmall", "AAA......", "Huge\rtiny", "AAAA....."], ["go slow go fast", "........AA.....", "stop slow go fast", "..........AA....."],
+    ["Big\rsmall", "AAA......", "Huge\rtiny", "AAAA....."], ["Big\rsmall line", "AAA...........", "New big title\rsmall", "AAAAAAAAAAAAA......"], ["Big\r\rsmall", "AAA.......", "Huge\rnew\rtiny", "AAAA........."], ["go slow go fast", "........AA.....", "stop slow go fast", "..........AA....."],
   ];
   cases[8][3] = "Today only: save 40% more".replace(/./g, (_c, i) => (i >= 17 && i < 20 ? "A" : ".")); // the same word anywhere
   const size = { ".": 50, A: 80, B: 30 };
@@ -438,6 +441,15 @@ t("set_text keeps part styling when the text changes: same words, the word that 
     const left = new Set(got).size > 1;
     assert.equal(!!r.ranges, left, "the result shows the styling"); assert.equal(r.ranges_cleared, left ? undefined : true);
     assert.deepEqual(plain(r.ranges ?? null), plain(ok(w.call("get_text", { layer_id: id })).ranges ?? null));
+  }
+  // paragraphs keep their layout, whatever their words. The last one is what After Effects lays new text out as
+  for (const [text, styled, next] of [["Title\rSecond", 1, "A new title\rAnother line"], ["Title\rSecond\rLast", 1, "A\rBb\rCcc"], ["Title\rSecond", 0, "Aaa\rBbb"]]) {
+    const w = makeWorld(), id = ok(w.call("add_layer", { comp_id: 1, kind: "text", options: { text } })).id, layer = w.comp._layers.find((x) => x.id === id);
+    const start = (s, i) => s.split("\r").slice(0, i).join("\r").length + (i ? 1 : 0), end = (s, i) => start(s, i) + s.split("\r")[i].length;
+    Object.assign(layer.doc.characterRange(start(text, styled), end(text, styled) + (styled === text.split("\r").length - 1 ? 0 : 1)), { justification: 2, spaceBefore: 30, startIndent: 10 });
+    const r = ok(w.call("set_text", { layer_id: id, text: next }));
+    next.split("\r").forEach((_line, i) => { const c = layer.doc._chars[start(next, i)]; assert.deepEqual([c.justification, c.spaceBefore, c.startIndent], i === styled ? [2, 30, 10] : [1, 0, 0], `${next}: paragraph ${i}`); });
+    assert.equal(r.skipped, undefined);
   }
   // whole-layer fields still reach every character, and ranges passed with the text are the only ones
   const w = makeWorld(), id = ok(w.call("add_layer", { comp_id: 1, kind: "text", options: { text: "$49" } })).id, layer = w.comp._layers.find((x) => x.id === id);

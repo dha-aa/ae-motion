@@ -169,10 +169,13 @@ function styleRange(cr: any, r: RangeArg, skipped: Obj, where: string): void {
 // Every TextDocument attribute a character range can hold. Colours come before the switches that show them.
 var CARRY = ["font", "fontSize", "fillColor", "strokeColor", "strokeWidth", "applyFill", "applyStroke", "strokeOverFill", "fauxBold", "fauxItalic", "tracking", "baselineShift", "horizontalScale", "verticalScale",
   "fontCapsOption", "fontBaselineOption", "autoLeading", "leading", "tsume", "ligature", "autoKernType", "noBreak", "digitSet", "baselineDirection", "lineJoinType"];
+// And every paragraph attribute: setting one on a range restyles the whole paragraphs it touches.
+var CARRY_PARA = ["justification", "firstLineIndent", "startIndent", "endIndent", "spaceBefore", "spaceAfter"];
 
 function rawStyle(r: any): Obj {
   var o: Obj = {}, i: number;
   for (i = 0; i < CARRY.length; i++) o[CARRY[i]] = safe(function () { return r[CARRY[i]]; });
+  for (i = 0; i < CARRY_PARA.length; i++) o[CARRY_PARA[i]] = safe(function () { return r[CARRY_PARA[i]]; });
   return o;
 }
 
@@ -215,11 +218,34 @@ function commonest(sig: string[], s: number, e: number): number {
   return best ? first[best] : s;
 }
 
-// For each character of now, which character of old it takes its styling from. Words go with words: the same ones at
+// The lines of s, [start, end) without their line break (After Effects stores "\r", a soft return as character 3).
+function lineSpans(s: string): number[][] {
+  var out: number[][] = [], start = 0, i, c;
+  for (i = 0; i <= s.length; i++) {
+    c = i < s.length ? s.charCodeAt(i) : 13;
+    if (c === 13 || c === 10 || c === 3) { out.push([start, i]); start = i + 1; }
+  }
+  return out;
+}
+
+// For each character of now, which character of old it takes its styling from: line by line when there are as many
+// (a big headline over a small line stays so, however their words change), else over the whole text.
+function carryFrom(old: string, now: string, sig: string[]): number[] {
+  var ol = lineSpans(old), nl = lineSpans(now), from: number[] = [], part, i, j, last = old.length - 1;
+  if (ol.length !== nl.length) return carryWords(old, now, sig);
+  for (i = 0; i < nl.length; i++) {
+    part = carryWords(old.substring(ol[i][0], ol[i][1]), now.substring(nl[i][0], nl[i][1]), sig.slice(ol[i][0], ol[i][1]));
+    for (j = 0; j < part.length; j++) from.push(Math.min(ol[i][0] + part[j], last));
+    if (i < nl.length - 1) from.push(ol[i][1]); // the line break
+  }
+  return from;
+}
+
+// The same within one text. Words go with words: the same ones at
 // both ends, then the same ones anywhere, then the changed ones in order when there are as many; other new words take
 // the styling of the words they replace when those had one, else what most of the text had. Inside a changed word the
 // shared start and end keep theirs ($49 to $39: a small $ and big digits stay so). sig: each old character's styling.
-function carryFrom(old: string, now: string, sig: string[]): number[] {
+function carryWords(old: string, now: string, sig: string[]): number[] {
   var ow = wordSpans(old), nw = wordSpans(now), pair: number[] = [], used: boolean[] = [], from: number[] = [], most = commonest(sig, 0, old.length), i, j, a = 0, b = 0, restN: number[] = [], restO: number[] = [], one = true, src;
   function same(o: number, n: number): boolean { return old.substring(ow[o][0], ow[o][1]) === now.substring(nw[n][0], nw[n][1]); }
   function word(o: number[], n: number[]): void {
@@ -262,23 +288,31 @@ function carryFrom(old: string, now: string, sig: string[]): number[] {
 
 // Set new text and give its parts the styling they had. What After Effects refuses goes into skipped.
 function carryStyles(doc: any, text: string, skipped: Obj): void {
-  var old = String(doc.text), spans = styleSpans(doc, 0, old.length, []), sig: string[] = [], at: StyleSpan[] = [], from, i, j, n;
+  var old = String(doc.text), spans = styleSpans(doc, 0, old.length, []), sig: string[] = [], at: StyleSpan[] = [], from, i, j, n, now;
   doc.text = text;
-  n = String(doc.text).length;
+  text = String(doc.text); n = text.length;
   if (spans.length < 2 || !n) return;
   for (i = 0; i < spans.length; i++) { for (j = spans[i].start; j < spans[i].end; j++) { sig[j] = spans[i].sig; at[j] = spans[i]; } }
-  from = carryFrom(old, String(doc.text), sig);
+  // what After Effects gave the new text: the first character's styling, and the last paragraph's layout
+  now = rawStyle(doc.characterRange(0, n));
+  from = carryFrom(old, text, sig);
   for (i = 0; i < n; i = j) {
     for (j = i + 1; j < n && sig[from[j]] === sig[from[i]]; j++) {}
-    if (sig[from[i]] !== spans[0].sig) putStyle(doc.characterRange(i, j), at[from[i]].st, spans[0].st, skipped);
+    if (sig[from[i]] !== spans[0].sig) putStyle(doc.characterRange(i, j), at[from[i]].st, now, CARRY, skipped);
+  }
+  // a paragraph (it ends at a line break, not at a soft return) is laid out as the one its first character comes from
+  for (i = 0; i < n; i = j) {
+    for (j = i; j < n && text.charAt(j) !== "\r" && text.charAt(j) !== "\n"; j++) {}
+    j = Math.min(j + 1, n);
+    putStyle(doc.characterRange(i, j), at[from[i]].st, now, CARRY_PARA, skipped);
   }
 }
 
 // Give a range the attributes of st that differ from base, what it has now.
-function putStyle(cr: any, st: Obj, base: Obj, skipped: Obj): void {
+function putStyle(cr: any, st: Obj, base: Obj, fields: string[], skipped: Obj): void {
   var i, k;
-  for (i = 0; i < CARRY.length; i++) {
-    k = CARRY[i];
+  for (i = 0; i < fields.length; i++) {
+    k = fields[i];
     if (st[k] === undefined || JSON.stringify(st[k]) === JSON.stringify(base[k])) continue;
     try { cr[k] = st[k]; } catch (e) { skipped["kept." + k] = errText(e); }
   }

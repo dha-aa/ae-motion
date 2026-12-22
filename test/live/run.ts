@@ -223,6 +223,25 @@ check("text ranges: part styling sticks (stroke too), reads back, and new text k
   expect((await call("set_text", { layer_id: p, text: "$" })).ranges_cleared === true, "no styled part left is said");
 });
 
+check("text paragraphs: new text keeps each paragraph's alignment, indents and spacing", async () => {
+  const on = await startClient({ AE_MCP_ALLOW_JSX: "1" });
+  try {
+    const id = (await call("add_layer", { comp_id: comp, kind: "text", options: { name: "Paragraphs", text: "Title\nSecond line", text_style: { size: 40, justification: "left" } } })).id;
+    // no tool styles a single paragraph, so do it as a person would by hand; then read every line's layout
+    const lines = async (style: string): Promise<number[][]> => {
+      const r = await on.call("run_jsx", { code: `var p = app.project.layerByID(${id}).property("ADBE Text Properties").property("ADBE Text Document"), d = p.value, o = [], i, j, r; ${style}
+        for (i = 0; i < d.text.length; i = j + 1) { j = d.text.indexOf("\\r", i); if (j < 0) j = d.text.length; r = d.characterRange(i, j); o.push([r.justification === ParagraphJustification.CENTER_JUSTIFY ? 1 : 0, r.spaceBefore, r.startIndent]); } o` });
+      if (r.isError) throw new Error(JSON.stringify(r.value));
+      return r.value.result;
+    };
+    const before = await lines("r = d.characterRange(6, d.text.length); r.justification = ParagraphJustification.CENTER_JUSTIFY; r.spaceBefore = 30; r.startIndent = 10; p.setValue(d); d = p.value;");
+    expect(JSON.stringify(before) === "[[0,0,0],[1,30,10]]", "only the second paragraph is styled", before);
+    await call("set_text", { layer_id: id, text: "A new title\nAnother line" });
+    const after = await lines("");
+    expect(JSON.stringify(after) === JSON.stringify(before), "the same after new text", { before, after });
+  } finally { on.close(); }
+});
+
 check("import_footage: a sequence conforms to fps into a folder; a still refuses fps; set_item renames and moves", async () => {
   const tmp = tempFolder(), dir = tmp.dir;
   const png = new PNG({ width: 16, height: 16 }); png.data.fill(200);
