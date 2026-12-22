@@ -73,7 +73,7 @@ const plugin = startFakePlugin(DIR, (cmd, args) => {
 }, () => { heldClosed++; });
 
 const fake = path.join(DIR, "aerender");
-fs.writeFileSync(fake, `#!/bin/bash\necho $$ > ${DIR}/aerender.pid\necho "$@" > ${DIR}/aerender.args\nif [ "$FAKE_MODE" = "dir" ]; then\n  while [ "$1" != "-output" ]; do shift; done\n  mkdir -p "$2"; printf data > "$2/part"; echo "PROGRESS: finished"; exit 0\nfi\nif [ "$FAKE_MODE" = "write" ] || [ "$FAKE_MODE" = "gpu" ]; then\n  while [ "$1" != "-output" ]; do shift; done\n  out="$2"\n  if [ "$FAKE_MODE" = "gpu" ]; then echo "PROGRESS:  0:00:29:00 (870): 0 Seconds"; echo "PROGRESS:  After Effects has encountered a failure (code: 19969) related to GPU-enabled effects on this frame. This is likely because your GPU is out of memory."; fi\n  echo "PROGRESS: finished"; printf data > "\${out%.*}.mp4"; exit 0\nfi\nif [ "$FAKE_MODE" = "badname" ]; then echo "PROGRESS: Adding specified comp to Render Queue"; echo "aerender ERROR: No output module template was found with the given name."; exit 0; fi\nif [ "$FAKE_MODE" = "progress" ]; then\n  sleep 0.6; for f in 1 2 3 4; do echo "PROGRESS:  0:00:00:0$f ($f): 0 Seconds"; sleep 0.25; done\nfi\nexec sleep 300\n`, { mode: 0o755 });
+fs.writeFileSync(fake, `#!/bin/bash\necho $$ > ${DIR}/aerender.pid\necho "$@" > ${DIR}/aerender.args\nif [ "$FAKE_MODE" = "dir" ]; then\n  while [ "$1" != "-output" ]; do shift; done\n  mkdir -p "$2"; printf data > "$2/part"; echo "PROGRESS: finished"; exit 0\nfi\nif [ "$FAKE_MODE" = "write" ] || [ "$FAKE_MODE" = "gpu" ]; then\n  while [ "$1" != "-output" ]; do shift; done\n  out="$2"\n  if [ "$FAKE_MODE" = "gpu" ]; then echo "PROGRESS:  0:00:29:00 (870): 0 Seconds"; echo "PROGRESS:  After Effects has encountered a failure (code: 19969) related to GPU-enabled effects on this frame. This is likely because your GPU is out of memory."; fi\n  echo "PROGRESS: finished"; printf data > "\${out%.*}.mp4"; exit 0\nfi\nif [ "$FAKE_MODE" = "progress" ]; then\n  sleep 0.6; for f in 1 2 3 4; do echo "PROGRESS:  0:00:00:0$f ($f): 0 Seconds"; sleep 0.25; done\nfi\nexec sleep 300\n`, { mode: 0o755 });
 
 // a fake ffmpeg: a probe sees video and audio, the check finds black 2-4 s, deliver writes its output (last argument)
 const fakeFf = path.join(DIR, "ffmpeg");
@@ -236,26 +236,6 @@ const results: [name: string, pass: boolean, detail?: string][] = [];
   results.push(["C2: a GPU failure with exit code 0 fails the job and says to render with software: true",
     st.state === "failed" && Array.isArray(st.errors) && /GPU/.test(st.errors[0]) && /software: true/.test(st.hint)]);
   results.push(["C2: a failed job includes the log tail", Array.isArray(st.log_tail) && st.log_tail.length > 0, JSON.stringify(st.log_tail)]);
-  s.p.stdin.end();
-  await Promise.race([s.exited, sleep(3000)]);
-  s.p.kill();
-}
-
-// Phase C2b: aerender exits 0 after it only logged an error (a template or comp it cannot find): no file will come, so
-// the job fails at once instead of waiting for one ("running" for minutes). The names given go to After Effects first.
-{
-  prepareOk = true;
-  const s = startServer({ FAKE_MODE: "badname" });
-  await s.init();
-  const r = await s.call("tools/call", { name: "render_start", arguments: { comp_id: 1, output_path: path.join(DIR, "n.mov"), om_template: "nope", rs_template: "zz" } });
-  const job = JSON.parse(textOf(r)).job_id, t0 = Date.now();
-  let st: Json = {};
-  for (let i = 0; i < 30 && (st.state === undefined || st.state === "running"); i++) {
-    await sleep(100);
-    st = JSON.parse(textOf(await s.call("tools/call", { name: "render_status", arguments: { job_id: job } })));
-  }
-  results.push(["C2b: an aerender that only logged an error fails the job within seconds", st.state === "failed" && Date.now() - t0 < 3000 && /template/.test(String(st.errors?.[0])) && /before the first frame/.test(String(st.hint)), JSON.stringify(st)]);
-  results.push(["C2b: the template names are checked in After Effects first", received.prepare_render?.om_template === "nope" && received.prepare_render?.rs_template === "zz"]);
   s.p.stdin.end();
   await Promise.race([s.exited, sleep(3000)]);
   s.p.kill();

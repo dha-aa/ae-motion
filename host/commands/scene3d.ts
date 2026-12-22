@@ -24,53 +24,45 @@ C.get_camera = function (a: Args["get_camera"]) {
   return camInfo(camLayer(a.layer_id), has(a, "time") ? a.time : 0);
 };
 
-// A call that fails changes nothing (a new zoom used to stay when focus_on_layer_id was wrong).
 C.set_camera = function (a: Args["set_camera"]) {
   need(a, ["layer_id"]);
-  var l = camLayer(a.layer_id), W = l.containingComp.width, t = has(a, "time") ? a.time : null, at = t === null ? 0 : t, nlens = 0, z: number | undefined, focus: AVLayer | null = null, look: AVLayer | null = null, poi = tp(l, "ADBE Anchor Point"), orient = l.autoOrient, iris: string;
+  var l = camLayer(a.layer_id), W = l.containingComp.width, t = has(a, "time") ? a.time : null, nlens = 0, z, k, other, p;
   if (has(a, "zoom")) nlens++;
   if (has(a, "focal_length")) nlens++;
   if (has(a, "fov")) nlens++;
   if (nlens > 1) fail("BAD_ARGS", "Pass only one of zoom, focal_length and fov");
   if (has(a, "focus_distance") && has(a, "focus_on_layer_id")) fail("BAD_ARGS", "Pass only one of focus_distance and focus_on_layer_id");
+  if (has(a, "name")) l.name = a.name;
+  if (has(a, "two_node")) l.autoOrient = a.two_node ? AutoOrientType.CAMERA_OR_POINT_OF_INTEREST : AutoOrientType.NO_AUTO_ORIENT;
   if (has(a, "zoom")) z = a.zoom;
   else if (has(a, "focal_length")) z = a.focal_length * W / 36;
   else if (has(a, "fov")) { if (!(a.fov > 0 && a.fov < 180)) fail("BAD_ARGS", "fov must be between 0 and 180 degrees"); z = W / (2 * Math.tan(rad(a.fov) / 2)); }
-  if (z !== undefined && !(z > 0)) fail("BAD_ARGS", "The lens must be greater than 0");
-  if (has(a, "focus_on_layer_id")) { focus = getLayer(a.focus_on_layer_id); needInComp(focus, l.containingComp, "focus_on_layer_id"); }
-  if (has(a, "look_at_layer_id")) {
-    look = getLayer(a.look_at_layer_id); needInComp(look, l.containingComp, "look_at_layer_id");
-    if (a.follow && poi.expressionEnabled) fail("BAD_ARGS", "Point of interest is already driven by an expression", "Clear it with set_expression and an empty expression");
+  if (z !== undefined) { if (!(z > 0)) fail("BAD_ARGS", "The lens must be greater than 0"); setAt(camOpt(l, "ADBE Camera Zoom"), z, t); }
+  if (has(a, "depth_of_field")) setAt(camOpt(l, "ADBE Camera Depth of Field"), a.depth_of_field ? 1 : 0, t);
+  if (has(a, "focus_distance")) setAt(camOpt(l, "ADBE Camera Focus Distance"), a.focus_distance, t);
+  else if (has(a, "focus_on_layer_id")) {
+    other = getLayer(a.focus_on_layer_id);
+    if (other.containingComp.id !== l.containingComp.id) fail("BAD_ARGS", "That layer is in a different comp");
+    setAt(camOpt(l, "ADBE Camera Focus Distance"), axisDistance(l, other, t === null ? 0 : t), t);
   }
-  allOrNothing(function (undo) {
-    var sets: PropSet[] = [], k, err;
-    if (has(a, "two_node")) {
-      undo.push(function () { l.autoOrient = orient; });
-      l.autoOrient = a.two_node ? AutoOrientType.CAMERA_OR_POINT_OF_INTEREST : AutoOrientType.NO_AUTO_ORIENT;
+  if (has(a, "aperture")) setAt(camOpt(l, "ADBE Camera Aperture"), a.aperture, t);
+  if (has(a, "blur_level")) setAt(camOpt(l, "ADBE Camera Blur Level"), a.blur_level, t);
+  for (k in IRIS) { if (IRIS.hasOwnProperty(k) && has(a as Obj, k)) setAt(camOpt(l, IRIS[k]), (a as Obj)[k], t); }
+  applyXform(l, a, t);
+  if (has(a, "look_at_layer_id")) {
+    needTwoNode(l);
+    other = getLayer(a.look_at_layer_id);
+    if (other.containingComp.id !== l.containingComp.id) fail("BAD_ARGS", "That layer is in a different comp");
+    p = tp(l, "ADBE Anchor Point");
+    if (a.follow) {
+      if (p.expressionEnabled) fail("BAD_ARGS", "Point of interest is already driven by an expression", "Clear it with set_expression and an empty expression");
+      p.expression = LOOKMARK + '\nthisComp.layer("' + cleanName(other.name) + '").transform.position';
+      if (p.expressionError) { p.expression = ""; fail("AE_ERROR", "Look-at expression failed: " + p.expressionError); }
+    } else {
+      setAt(xformProp(l, "ADBE Anchor Point"), v3(copyArr(tp(other, "ADBE Position").valueAtTime(t === null ? 0 : t, false))), t);
     }
-    if (z !== undefined) sets.push({ p: camOpt(l, "ADBE Camera Zoom"), v: z });
-    if (has(a, "depth_of_field")) sets.push({ p: camOpt(l, "ADBE Camera Depth of Field"), v: a.depth_of_field ? 1 : 0 });
-    if (has(a, "focus_distance")) sets.push({ p: camOpt(l, "ADBE Camera Focus Distance"), v: a.focus_distance });
-    else if (focus) sets.push({ p: camOpt(l, "ADBE Camera Focus Distance"), v: axisDistance(l, focus, at) });
-    if (has(a, "aperture")) sets.push({ p: camOpt(l, "ADBE Camera Aperture"), v: a.aperture });
-    if (has(a, "blur_level")) sets.push({ p: camOpt(l, "ADBE Camera Blur Level"), v: a.blur_level });
-    for (k in IRIS) { if (IRIS.hasOwnProperty(k) && has(a as Obj, k)) sets.push({ p: camOpt(l, IRIS[k]), v: (a as Obj)[k] }); }
-    sets = sets.concat(xformSets(l, a));
-    if (look) {
-      needTwoNode(l);
-      if (!a.follow) sets.push({ p: xformProp(l, "ADBE Anchor Point"), v: v3(copyArr(tp(look, "ADBE Position").valueAtTime(at, false))) });
-    }
-    setAll(sets, t, undo, "point_of_interest needs a two-node camera: pass two_node true in the same call");
-    if (look && a.follow) {
-      undo.push(function () { poi.expression = ""; });
-      poi.expression = LOOKMARK + '\nthisComp.layer("' + cleanName(look.name) + '").transform.position';
-      err = poi.expressionError;
-      if (err) fail("AE_ERROR", "Look-at expression failed: " + err, "Leave out follow to aim the camera once, without an expression");
-    }
-    if (has(a, "name")) l.name = a.name;
-  });
-  for (iris in IRIS) if (IRIS.hasOwnProperty(iris) && has(a as Obj, iris)) return camInfo(l, at, true);
-  return camInfo(l, at);
+  }
+  return camInfo(l, t === null ? 0 : t);
 };
 
 // Each move type builds "plans" (lists of {t, v}) for the properties it changes, then writes them with putKeys.
@@ -191,7 +183,7 @@ C.camera_move = function (a: Args["camera_move"]) {
     if (has(a, "to_focus_distance")) z1 = a.to_focus_distance;
     else if (has(a, "to_layer_id")) {
       other = getLayer(a.to_layer_id);
-      needInComp(other, comp, "to_layer_id");
+      if (other.containingComp.id !== comp.id) fail("BAD_ARGS", "That layer is in a different comp");
       z1 = axisDistance(l, other, t1);
     } else fail("BAD_ARGS", "rack_focus needs to_focus_distance or to_layer_id");
     planFocus = [{ t: t0, v: z0 }, { t: t1, v: z1 }];
@@ -233,16 +225,16 @@ C.camera_move = function (a: Args["camera_move"]) {
 
 C.camera_shake = function (a: Args["camera_shake"]) {
   need(a, ["layer_id"]);
-  var l = camLayer(a.layer_id), target = a.target || (a.remove ? "all" : "position"), amount = has(a, "amount") ? a.amount : 10, freq = has(a, "frequency") ? a.frequency : 2,
+  var l = camLayer(a.layer_id), target = a.target || "position", amount = has(a, "amount") ? a.amount : 10, freq = has(a, "frequency") ? a.frequency : 2,
     oct = has(a, "octaves") ? a.octaves : 2, rotAmt = has(a, "rotation_amount") ? a.rotation_amount : 0.3, seed = has(a, "seed") ? a.seed : 1,
     props = [], applied = [], i, p, ex;
   if (target !== "position" && target !== "point_of_interest" && target !== "rotation" && target !== "all") fail("BAD_ARGS", "target must be position, point_of_interest, rotation or all");
   if (!(freq > 0) || amount < 0) fail("BAD_ARGS", "frequency must be greater than 0 and amount 0 or more");
   if (target === "position" || target === "all") props.push({ name: "position", p: tp(l, "ADBE Position"), rot: false });
-  if (target === "point_of_interest" || target === "all") { if (!a.remove) needTwoNode(l); props.push({ name: "point_of_interest", p: tp(l, "ADBE Anchor Point"), rot: false }); }
+  if (target === "point_of_interest" || target === "all") { needTwoNode(l); props.push({ name: "point_of_interest", p: tp(l, "ADBE Anchor Point"), rot: false }); }
   if (target === "rotation" || target === "all") props.push({ name: "roll", p: tp(l, "ADBE Rotate Z"), rot: true });
   for (i = 0; i < props.length; i++) {
-    p = props[i].p; keepProp(p);
+    p = props[i].p;
     if (a.remove) {
       if (p.expressionEnabled && p.expression.indexOf(SHAKEMARK) === 0) { p.expression = ""; applied.push(props[i].name); }
       continue;
@@ -253,11 +245,10 @@ C.camera_shake = function (a: Args["camera_shake"]) {
     else if (a.include_depth === true) ex += "wiggle(" + freq + ", " + amount + ", " + oct + ")";
     else ex += "w = wiggle(" + freq + ", " + amount + ", " + oct + ");\n[w[0], w[1], value[2]]";
     p.expression = ex;
-    if (p.expressionError) { p.expression = ""; fail("AE_ERROR", "Shake expression failed: " + p.expressionError, "camera_shake with remove: true clears any shake already added; key the movement with camera_move instead"); }
+    if (p.expressionError) { p.expression = ""; fail("AE_ERROR", "Shake expression failed: " + p.expressionError); }
     applied.push(props[i].name);
   }
-  if (a.remove) return { removed: applied };
-  return { applied: applied, amount: amount, rotation_amount: rotAmt, frequency: freq, octaves: oct, seed: seed };
+  return { removed: a.remove === true, applied: applied, amount: amount, rotation_amount: rotAmt, frequency: freq, octaves: oct, seed: seed };
 };
 
 // A rig is two 3D nulls ("<camera> Position", "<camera> Target") whose positions drive the camera through expressions.
@@ -266,11 +257,7 @@ C.camera_rig = function (a: Args["camera_rig"]) {
   var l = camLayer(a.layer_id), comp = l.containingComp, posP = tp(l, "ADBE Position"), poiP = tp(l, "ADBE Anchor Point"), names: string[] = [], pairs: [Prop, string][], i, ctrl, ctrlPos, m, existing, info: Obj = { action: a.action, controls: [] };
   if (a.action === "create") {
     needTwoNode(l);
-    for (i = 0; i < 2; i++) {
-      m = i === 0 ? posP : poiP;
-      if (!m.expressionEnabled) continue;
-      fail("BAD_ARGS", "The camera's " + (i === 0 ? "position" : "point of interest") + " already has an expression", m.expression.indexOf(SHAKEMARK) === 0 ? "It is a camera shake: camera_shake remove: true, then add the rig, then the shake again" : (m.expression.indexOf(RIGMARK) === 0 ? "The camera has a rig already: animate its controls, or camera_rig remove" : "Clear it with set_expression and an empty expression"));
-    }
+    if (posP.expressionEnabled || poiP.expressionEnabled) fail("BAD_ARGS", "The camera position or point of interest already has an expression", "Use camera_rig remove first, or clear the expression");
     names = [cleanName(l.name + " Position"), cleanName(l.name + " Target")];
     for (i = 0; i < names.length; i++) {
       existing = null;
@@ -279,14 +266,14 @@ C.camera_rig = function (a: Args["camera_rig"]) {
     }
     pairs = [[posP, names[0]], [poiP, names[1]]];
     for (i = 0; i < pairs.length; i++) {
-      ctrl = comp.layers.addNull(comp.duration); dropOnFail(ctrl); keepProp(pairs[i][0]);
+      ctrl = comp.layers.addNull(comp.duration);
       ctrl.name = pairs[i][1];
       ctrl.threeDLayer = true;
       ctrlPos = ctrl.property("ADBE Transform Group").property("ADBE Position");
       copyAnimation(pairs[i][0], ctrlPos);
       while (pairs[i][0].numKeys > 0) pairs[i][0].removeKey(pairs[i][0].numKeys);
       pairs[i][0].expression = RIGMARK + '\nthisComp.layer("' + pairs[i][1] + '").transform.position';
-      if (pairs[i][0].expressionError) { pairs[i][0].expression = ""; fail("AE_ERROR", "Rig expression failed: " + pairs[i][0].expressionError, "Animate the camera without a rig (camera_move)"); }
+      if (pairs[i][0].expressionError) { pairs[i][0].expression = ""; fail("AE_ERROR", "Rig expression failed: " + pairs[i][0].expressionError); }
       info.controls.push({ name: pairs[i][1], layer_id: ctrl.id, drives: i === 0 ? "position" : "point_of_interest" });
     }
     info.note = "Animate the control layers (or use camera_move, which keys them for you). Renaming a control layer breaks the link.";
@@ -326,73 +313,53 @@ function setDepth(l: Layer, z: number): void {
   else { v = P.value; P.setValue([v[0], v[1], z]); }
 }
 
-// A call that fails changes nothing.
 C.set_3d = function (a: Args["set_3d"]) {
   need(a, ["layer_id"]);
-  var l = getLayer(a.layer_id), t = has(a, "time") ? a.time : null, m = a.material, r = a.rotation, was = l.threeDLayer === true, any: boolean, only3d: boolean, k, res: Obj;
+  var l = getLayer(a.layer_id), t = has(a, "time") ? a.time : null, m = a.material, grp, k, any;
   if (l instanceof CameraLayer) fail("BAD_ARGS", "Use set_camera for camera layers");
   if (l instanceof LightLayer) fail("BAD_ARGS", "Use set_light for light layers");
-  only3d = has(a, "z") || has(a, "orientation") || (!!r && (has(r, "x") || has(r, "y"))) || !!m;
-  any = only3d || has(a, "position") || has(a, "anchor") || has(a, "scale") || has(a, "rotation");
+  any = has(a, "position") || has(a, "z") || has(a, "anchor") || has(a, "scale") || has(a, "orientation") || has(a, "rotation") || !!m;
   if (has(a, "position") && has(a, "z")) fail("BAD_ARGS", "Pass position or z, not both");
-  if (a.three_d === false && only3d) fail("BAD_ARGS", "z, orientation, rotation x / y and material need a 3D layer", "Leave out three_d: false, or those fields");
-  if (m && has(m, "casts_shadows") && CASTS[m.casts_shadows] === undefined) fail("BAD_ARGS", "casts_shadows must be off, on or only");
-  allOrNothing(function (undo) {
-    var sets: PropSet[], grp, i;
-    if (!was && (a.three_d === true || (any && a.three_d !== false))) { undo.push(function () { l.threeDLayer = false; }); l.threeDLayer = true; }
-    sets = xformSets(l, a);
-    if (m) {
-      grp = l.property("ADBE Material Options Group");
-      if (!grp) fail("BAD_ARGS", "This layer has no material options", "Mesh layers have a material of their own: list_properties shows it, set_property sets it");
-      if (has(m, "casts_shadows")) sets.push({ p: grp.property("ADBE Casts Shadows"), v: CASTS[m.casts_shadows] });
-      if (has(m, "accepts_shadows")) sets.push({ p: grp.property("ADBE Accepts Shadows"), v: m.accepts_shadows ? 1 : 0 });
-      if (has(m, "accepts_lights")) sets.push({ p: grp.property("ADBE Accepts Lights"), v: m.accepts_lights ? 1 : 0 });
-      for (i in MATERIAL) { if (MATERIAL.hasOwnProperty(i) && has(m as Obj, i)) sets.push({ p: grp.property(MATERIAL[i]), v: (m as Obj)[i] }); }
-    }
-    setAll(sets, t, undo, "The comp's 3D renderer decides which material options a layer has (reflections and transparency need one that draws them)");
-    if (has(a, "z")) setDepth(l, a.z);
-    // last: turning 3D off drops the layer's depth and orientation, which could not be put back
-    if (a.three_d === false && was) l.threeDLayer = false;
-  });
+  if (has(a, "three_d")) l.threeDLayer = a.three_d;
+  else if (any && !l.threeDLayer) l.threeDLayer = true;
+  if (has(a, "z")) setDepth(l, a.z);
+  applyXform(l, a, t);
+  if (m) {
+    grp = l.property("ADBE Material Options Group");
+    if (!grp) fail("BAD_ARGS", "This layer has no material options", "Make it 3D first");
+    if (has(m, "casts_shadows")) { if (CASTS[m.casts_shadows] === undefined) fail("BAD_ARGS", "casts_shadows must be off, on or only"); setAt(grp.property("ADBE Casts Shadows"), CASTS[m.casts_shadows], t); }
+    if (has(m, "accepts_shadows")) setAt(grp.property("ADBE Accepts Shadows"), m.accepts_shadows ? 1 : 0, t);
+    if (has(m, "accepts_lights")) setAt(grp.property("ADBE Accepts Lights"), m.accepts_lights ? 1 : 0, t);
+    for (k in MATERIAL) { if (MATERIAL.hasOwnProperty(k) && has(m as Obj, k)) setAt(grp.property(MATERIAL[k]), (m as Obj)[k], t); }
+  }
   k = xformInfo(l, t === null ? 0 : t);
-  res = { layer: layerRef(l), three_d: l.threeDLayer === true, position: k.position, orientation: k.orientation, rotation: k.rotation };
-  // the other fields the call set, read back
-  if (has(a, "anchor")) res.anchor = safeVal(tp(l, "ADBE Anchor Point"), t === null ? 0 : t);
-  if (has(a, "scale")) res.scale = safeVal(tp(l, "ADBE Scale"), t === null ? 0 : t);
-  if (m) res.material = m;
-  return res;
+  return { layer: layerRef(l), three_d: l.threeDLayer === true, position: k.position, orientation: k.orientation, rotation: k.rotation };
 };
 
-// A call that fails changes nothing.
 C.set_light = function (a: Args["set_light"]) {
   need(a, ["layer_id"]);
-  var l = getLayer(a.layer_id), t = has(a, "time") ? a.time : null, lt: string | undefined, fo: number | undefined, light: LightLayer, was: LightType, type: LightType;
+  var l = getLayer(a.layer_id), t = has(a, "time") ? a.time : null, g, lt, fo;
   if (!(l instanceof LightLayer)) fail("BAD_ARGS", "Layer is not a light", "Add one with add_layer kind light");
-  light = l; was = type = light.lightType;
+  if (has(a, "name")) l.name = a.name;
   if (has(a, "light_type")) {
     lt = LIGHTTYPES[a.light_type];
     if (!lt) fail("BAD_ARGS", "light_type must be point, spot, parallel or ambient");
-    type = (LightType as any)[lt];
+    l.lightType = (LightType as any)[lt];
   }
-  if ((has(a, "cone_angle") || has(a, "cone_feather")) && type !== LightType.SPOT) fail("BAD_ARGS", "cone_angle and cone_feather need a spot light", "Set light_type: spot in the same call");
-  if (has(a, "falloff")) { fo = FALLOFFS[a.falloff]; if (!fo) fail("BAD_ARGS", "falloff must be none, smooth or inverse_square_clamped"); }
-  allOrNothing(function (undo) {
-    var sets: PropSet[] = [], g = light.property("ADBE Light Options Group");
-    if (type !== was) { undo.push(function () { light.lightType = was; }); light.lightType = type; }
-    if (has(a, "intensity")) sets.push({ p: g.property("ADBE Light Intensity"), v: a.intensity });
-    if (a.color) sets.push({ p: g.property("ADBE Light Color"), v: rgba(a.color) });
-    if (has(a, "cone_angle")) sets.push({ p: g.property("ADBE Light Cone Angle"), v: a.cone_angle });
-    if (has(a, "cone_feather")) sets.push({ p: g.property("ADBE Light Cone Feather 2"), v: a.cone_feather });
-    if (fo) sets.push({ p: g.property("ADBE Light Falloff Type"), v: fo });
-    if (has(a, "falloff_radius")) sets.push({ p: g.property("ADBE Light Falloff Start"), v: a.falloff_radius });
-    if (has(a, "falloff_distance")) sets.push({ p: g.property("ADBE Light Falloff Distance"), v: a.falloff_distance });
-    if (has(a, "casts_shadows")) sets.push({ p: g.property("ADBE Casts Shadows"), v: a.casts_shadows ? 1 : 0 });
-    if (has(a, "shadow_darkness")) sets.push({ p: g.property("ADBE Light Shadow Darkness"), v: a.shadow_darkness });
-    if (has(a, "shadow_diffusion")) sets.push({ p: g.property("ADBE Light Shadow Diffusion"), v: a.shadow_diffusion });
-    setAll(sets.concat(xformSets(light, a)), t, undo, "falloff_radius and falloff_distance need falloff smooth or inverse_square_clamped (same call is fine). Ambient lights have only intensity and color; point_of_interest is for spot and parallel lights, orientation and rotation for spot, shadow_diffusion for point and spot");
-    if (has(a, "name")) light.name = a.name;
-  });
-  return lightInfo(light, t === null ? 0 : t);
+  g = l.property("ADBE Light Options Group");
+  if ((has(a, "cone_angle") || has(a, "cone_feather")) && l.lightType !== LightType.SPOT) fail("BAD_ARGS", "cone_angle and cone_feather need a spot light", "Set light_type: spot in the same call");
+  if (has(a, "intensity")) setAt(g.property("ADBE Light Intensity"), a.intensity, t);
+  if (a.color) setAt(g.property("ADBE Light Color"), rgba(a.color), t);
+  if (has(a, "cone_angle")) setAt(g.property("ADBE Light Cone Angle"), a.cone_angle, t);
+  if (has(a, "cone_feather")) setAt(g.property("ADBE Light Cone Feather 2"), a.cone_feather, t);
+  if (has(a, "falloff")) { fo = FALLOFFS[a.falloff]; if (!fo) fail("BAD_ARGS", "falloff must be none, smooth or inverse_square_clamped"); setAt(g.property("ADBE Light Falloff Type"), fo, t); }
+  if (has(a, "falloff_radius")) setAt(g.property("ADBE Light Falloff Start"), a.falloff_radius, t);
+  if (has(a, "falloff_distance")) setAt(g.property("ADBE Light Falloff Distance"), a.falloff_distance, t);
+  if (has(a, "casts_shadows")) setAt(g.property("ADBE Casts Shadows"), a.casts_shadows ? 1 : 0, t);
+  if (has(a, "shadow_darkness")) setAt(g.property("ADBE Light Shadow Darkness"), a.shadow_darkness, t);
+  if (has(a, "shadow_diffusion")) setAt(g.property("ADBE Light Shadow Diffusion"), a.shadow_diffusion, t);
+  applyXform(l, a, t);
+  return lightInfo(l, t === null ? 0 : t);
 };
 
 // Runs the View > Switch 3D View menu command. It cannot be undone from a script and clears the layer selection.
@@ -414,5 +381,5 @@ C.set_3d_view = function (a: Args["set_3d_view"]) {
   cmd = app.findMenuCommandId(name);
   if (!cmd) fail("UNSUPPORTED", "This After Effects version has no menu command named " + name, a.view === "active_camera" ? "The menu item includes the active camera's name; add a camera layer first" : "");
   app.executeCommand(cmd);
-  return { view: a.view };
+  return { view: a.view, menu_item: name, command_id: cmd };
 };

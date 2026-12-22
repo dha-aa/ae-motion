@@ -149,7 +149,7 @@ el("update-btn").click!();
 await until(() => /Installed/.test(el("update-log").textContent));
 check("the second click asks the server, and its output shows", asked === 1 && /Checked out v10\.0\.0\./.test(el("update-log").textContent) && /Restart After Effects/.test(el("update-log").textContent) && !el("update-btn").disabled, el("update-log").textContent);
 
-// comparing versions (test/compare): run_jsx puts another build's host commands into the object the plugin calls
+// the driver's reload-host: run_jsx puts another build's host commands into the object the plugin calls
 {
   const world: Record<string, any> = { app: { version: "27.1x63", beginUndoGroup() {}, endUndoGroup() {} } }, host = loadHost(world), first = host.version, other = path.join(HOME, "other-host.js");
   fs.writeFileSync(other, fs.readFileSync(HOST_JS, "utf8").replace(`version: ${JSON.stringify(first)}`, 'version: "0.0.1"'));

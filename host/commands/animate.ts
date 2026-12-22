@@ -18,7 +18,6 @@ C.set_property = function (a: Args["set_property"]) {
     props.push(p); vals.push(coerce(p, a.value));
   }
   for (i = 0; i < props.length; i++) {
-    onFail(undoSet(props[i], has(a, "time") ? a.time : null));
     if (has(a, "time")) props[i].setValueAtTime(a.time, vals[i]); else props[i].setValue(vals[i]);
   }
   if (many) return { set: ids.length };
@@ -35,13 +34,12 @@ C.set_keyframes = function (a: Args["set_keyframes"]) {
   // keys go under a duck expression (it adds to them); any other expression is refused
   if (isDuck(p)) { for (i = 0; i < a.keys.length; i++) { if (SPRINGS[a.keys[i].interp!]) fail("BAD_ARGS", "interp " + a.keys[i].interp + " would replace the music's ducking expression", "Use bezier or linear keys on a ducked volume"); } }
   else if (springList(p) === null) fail("BAD_ARGS", "Property has an active expression", "Clear it with set_expression and an empty expression");
+  if (p.expressionEnabled && !merge && !isDuck(p)) p.expression = ""; // a spring expression is rebuilt from the new keys
   for (i = 0; i < a.keys.length; i++) {
     k = a.keys[i];
     if (typeof k.t !== "number" || !has(k, "v")) fail("BAD_ARGS", "Each key needs numeric t and a v");
     keys.push({ t: k.t, v: coerce(p, k.v) });
   }
-  keepProp(p);
-  if (p.expressionEnabled && !merge && !isDuck(p)) p.expression = ""; // a spring expression is rebuilt from the new keys
   if (merge) {
     // keys at other times stay (with their springs); a key within half a frame of a new one is replaced
     for (i = 0; i < keys.length; i++) {
@@ -122,7 +120,6 @@ C.edit_keyframes = function (a: Args["edit_keyframes"]) {
   var l = getLayer(a.layer_id), p = resolvePath(l, a.path), tol = l.containingComp.frameDuration / 2, done: Obj[] = [], i, e, idx, k: any, v: { [index: number]: boolean };
   if (p.propertyType !== PropertyType.PROPERTY || !p.canVaryOverTime) fail("BAD_ARGS", "Property is not keyframable", "Use list_properties");
   if (!(a.edits instanceof Array) || !a.edits.length) fail("BAD_ARGS", "edits must be a non-empty array");
-  keepProp(p);
   for (i = 0; i < a.edits.length; i++) {
     e = a.edits[i];
     idx = findKey(p, e, tol);
@@ -182,13 +179,13 @@ C.copy_animation = function (a: Args["copy_animation"]) {
     l = getLayer(a.to_layer_ids[i]);
     if (l.locked) fail("BAD_ARGS", "Layer " + l.id + " is locked", "Unlock it with set_layer locked:false");
     dst = resolvePath(l, toPath);
-    if (dst === src) fail("BAD_ARGS", "A layer cannot copy onto its own property", "Leave it out of to_layer_ids, or pass to_path");
+    if (dst === src) fail("BAD_ARGS", "A layer cannot copy onto its own property");
     if (dst.propertyValueType !== src.propertyValueType) fail("BAD_ARGS", "Layer " + l.id + ": the target property has a different value type (" + vt(dst) + " vs " + vt(src) + ")", "Pick a to_path of the same type (list_properties shows value_type)");
     if (src.numKeys && src.keyTime(1) + dt + i * step < 0) fail("BAD_ARGS", "The offset would move keys before 0 s", "Use a later offset_seconds");
     targets.push({ layer: l, prop: dst });
   }
   for (i = 0; i < targets.length; i++) {
-    dst = targets[i].prop; keepProp(dst);
+    dst = targets[i].prop;
     if (dst.expressionEnabled && !src.expressionEnabled) dst.expression = "";
     copyAnimation(src, dst, dt + i * step);
     if (src.expressionEnabled) dst.expression = src.expression;
@@ -209,10 +206,8 @@ C.set_expression = function (a: Args["set_expression"]) {
     props.push(p);
   }
   for (i = 0; i < props.length; i++) {
-    keepProp(props[i]);
     props[i].expression = ex;
-    // one line: After Effects pads its message with line breaks and blanks
-    err = ex ? props[i].expressionError.replace(/\s+/g, " ").replace(/^ | $/g, "") : "";
+    err = ex ? props[i].expressionError : "";
     if (err) bad.push({ layer_id: ids[i], error: err });
   }
   if (!many) return ex ? { valid: !err, error: err || null, enabled: props[0].expressionEnabled } : { valid: true, enabled: false };
@@ -222,10 +217,9 @@ C.set_expression = function (a: Args["set_expression"]) {
 // Returns the new property's path: indexed groups (e.g. text animators) are addressed by index, others by match name.
 C.add_property = function (a: Args["add_property"]) {
   need(a, ["layer_id", "match_name"]);
-  var l = getLayer(a.layer_id), hasGroup = has(a, "group_path") && a.group_path.length, g = hasGroup ? resolvePath<PropertyGroup>(l, a.group_path!) : l, np: any, path;
+  var l = getLayer(a.layer_id), hasGroup = has(a, "group_path") && a.group_path.length, g = hasGroup ? resolvePath<PropertyGroup>(l, a.group_path!) : l, np, path;
   if (!g.canAddProperty(a.match_name)) fail("BAD_ARGS", "Cannot add '" + a.match_name + "' there", "Check the group_path and match name with list_properties (text animators: group ADBE Text Animators, match ADBE Text Animator; selectors ADBE Text Selectors / ADBE Text Selector; animator properties such as ADBE Text Position 3D, ADBE Text Opacity)");
   np = g.addProperty(a.match_name);
-  onFail(function () { np.remove(); });
   path = hasGroup ? (typeof a.group_path === "string" ? [a.group_path] : a.group_path!.slice(0)) : [];
   path.push(g.propertyType === PropertyType.INDEXED_GROUP ? np.propertyIndex : np.matchName);
   return { name: np.name, match_name: np.matchName, path: path };
@@ -278,7 +272,7 @@ function setEffectParams(e: PropertyGroup, params: { [name: string]: any }): voi
   for (i = 0; i < todo.length; i++) {
     if (todo[i].p.numKeys > 0) fail("BAD_ARGS", todo[i].p.name + " is keyframed", "Use set_keyframes or edit_keyframes");
   }
-  for (i = 0; i < todo.length; i++) { onFail(undoSet(todo[i].p, null)); todo[i].p.setValue(todo[i].v); }
+  for (i = 0; i < todo.length; i++) todo[i].p.setValue(todo[i].v);
 }
 
 // Effects whose "Repeat Edge Pixels" switch (by match name: names are localized) comes on when a script adds them.
@@ -293,7 +287,7 @@ function softEdges(l: AVLayer, fx: any, params?: { [name: string]: any }): boole
   var m = REPEAT_EDGE[fx.matchName], c = l.containingComp, k, p, s;
   if (!m) return false;
   if (params) { for (k in params) { if (params.hasOwnProperty(k) && (k === m || k === "3" || /repeat edge/i.test(k))) return false; } }
-  s = (safe(function () { return tp(l, "ADBE Scale").valueAtTime(inOf(l), false); }) as number[]) || [100, 100];
+  s = (safe(function () { return tp(l, "ADBE Scale").valueAtTime(l.inPoint, false); }) as number[]) || [100, 100];
   if (!(l instanceof TextLayer || l instanceof ShapeLayer || l.width * Math.abs(s[0]) / 100 < c.width - 1 || l.height * Math.abs(s[1]) / 100 < c.height - 1)) return false;
   p = safe(function () { return fx.property(m); });
   if (!p || !p.value) return false;
@@ -334,18 +328,10 @@ C.edit_effect = function (a: Args["edit_effect"]) {
 
 C.apply_preset = function (a: Args["apply_preset"]) {
   need(a, ["layer_id", "ffx_path"]);
-  var l = getLayer(a.layer_id), fx: any, n, i, res: Obj;
+  var l = getLayer(a.layer_id);
   if (!pathExists(a.ffx_path)) fail("NOT_FOUND", "Preset not found: " + a.ffx_path, "Pass the full path of an existing .ffx file");
-  // After Effects puts the preset on the selected layers, not on the one it is called on (or on a new solid when none
-  // is selected), so select this one
-  fx = l.property("ADBE Effect Parade"); n = fx ? fx.numProperties : 0;
-  selectOnly(l);
   l.applyPreset(a.ffx_path as any);
-  res = layerRef(l);
-  // the effects it brought, so edit_effect needs no get_layer first
-  fx = l.property("ADBE Effect Parade");
-  for (i = n + 1; fx && i <= fx.numProperties; i++) { if (!res.effects) res.effects = []; res.effects.push({ index: i, name: fx.property(i).name, match_name: fx.property(i).matchName }); }
-  return res;
+  return layerRef(l);
 };
 
 C.stagger = function (a: Args["stagger"]) {
@@ -357,7 +343,7 @@ C.stagger = function (a: Args["stagger"]) {
     if (!p.numKeys) fail("BAD_ARGS", "Layer " + ids[i] + " has no keyframes on that property", "stagger offsets existing keys: animate the property first (set_keyframes or animate)");
     props.push(p);
   }
-  for (i = 1; i < props.length; i++) { keepProp(props[i]); shiftKeys(props[i], i * a.offset_seconds); }
+  for (i = 1; i < props.length; i++) shiftKeys(props[i], i * a.offset_seconds);
   return { staggered: ids.length };
 };
 

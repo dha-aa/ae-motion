@@ -9,17 +9,8 @@ function shiftLayer(l: Layer, dt: number): void {
   }
 }
 
-// When a layer appears and when it goes. A reversed layer (negative stretch) has them the other way round in After
-// Effects: outPoint is where it appears. Read and set them only through these, or a reversed clip is taken for one that
-// ends before it starts.
-function inOf(l: Layer): number { return Math.min(l.inPoint, l.outPoint); }
-function outOf(l: Layer): number { return Math.max(l.inPoint, l.outPoint); }
-function setOut(l: Layer, t: number): void { if (l.stretch < 0) setInPoint(l, t); else l.outPoint = t; }
-
-function setIn(l: Layer, t: number): void { if (l.stretch < 0) l.outPoint = t; else setInPoint(l, t); }
-
 // Setting inPoint also moves outPoint (the layer keeps its length), so put outPoint back. Never assign inPoint directly.
-function setInPoint(l: Layer, t: number): void {
+function setIn(l: Layer, t: number): void {
   var o = l.outPoint;
   l.inPoint = t;
   if (Math.abs(l.outPoint - o) > 1e-6) l.outPoint = o;
@@ -42,7 +33,7 @@ function setWorkArea(c: CompItem, s: number, d: number): void {
 // Split l at t: l keeps the first part and the returned duplicate (above it) holds the second.
 function splitAt(l: Layer, t: number): Layer {
   var d = l.duplicate();
-  setOut(l, t);
+  l.outPoint = t;
   setIn(d, t);
   return d;
 }

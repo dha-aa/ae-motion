@@ -3,18 +3,10 @@
 // Project items in panel order. On big projects, name / type narrow the list and limit / offset page it (the same
 // fields as get_comp: matched and next_offset only when not everything was returned). The comps on the page include
 // their layers (as in get_comp's list) unless the page holds too many, so a model can go straight from here to the
-// layer it needs (get_project, get_comp, get_layer was the usual start: two turns more). A page too big for one reply
-// (26 comps of 10 layers) first leaves out the layers, then ends early: it is the first call every client makes, and
-// an error there cost a turn.
+// layer it needs (get_project, get_comp, get_layer was the usual start: two turns more).
 var PROJECT_LAYERS_MAX = 300;
-// A comp with more layers than this (captions, say) gives only their number, unless it is the only comp on the page:
-// one such comp used to fill most of the reply, or push every other comp's layers out of it.
-var PROJECT_COMP_LAYERS_MAX = 100;
-// What one get_project or get_comp reply holds, in characters: under the server's 25,000 limit, with room for the
-// counts here and the update and guide notes the server adds.
-var LIST_ROOM = 23500;
 C.get_project = function (a?: Args["get_project"]) {
-  var p = app.project, page: _ItemClasses[] = [], items: Obj[] = [], i, j, it, ai = p.activeItem, o: Obj, info: Obj, n = 0, q, lim, off, total = 0, comps = 0, big: boolean[] = [], withLayers, room, lists: Obj[][] = [];
+  var p = app.project, page: _ItemClasses[] = [], items: Obj[] = [], i, j, it, ai = p.activeItem, o: Obj, n = 0, q, lim, off, total = 0, withLayers;
   a = a || {};
   q = a.name ? String(a.name).toLowerCase() : ""; lim = a.limit || 200; off = a.offset || 0;
   for (i = 1; i <= p.numItems; i++) {
@@ -23,36 +15,18 @@ C.get_project = function (a?: Args["get_project"]) {
     if (a.type && itemType(it) !== a.type) continue;
     if (n++ < off || page.length >= lim) continue;
     page.push(it);
-    if (it instanceof CompItem) comps++;
+    if (it instanceof CompItem) total += it.numLayers;
   }
+  withLayers = total <= PROJECT_LAYERS_MAX;
   for (i = 0; i < page.length; i++) {
-    it = page[i];
-    big[i] = it instanceof CompItem && comps > 1 && it.numLayers > PROJECT_COMP_LAYERS_MAX;
-    if (it instanceof CompItem && !big[i]) total += it.numLayers;
+    it = page[i]; o = itemInfo(it);
+    if (withLayers && it instanceof CompItem) { o.layers = []; for (j = 1; j <= it.numLayers; j++) o.layers.push(layerBrief(it.layer(j) as AVLayer, it)); }
+    items.push(o);
   }
   o = {
     ae_version: app.version, project_path: filePath(p.file), active_comp_id: (ai instanceof CompItem) ? ai.id : null,
-    num_items: p.numItems, items: items, layers_listed: false
+    num_items: p.numItems, items: items, layers_listed: withLayers
   };
-  room = LIST_ROOM - jsonSize(o);
-  for (i = 0; i < page.length; i++) {
-    info = itemInfo(page[i]);
-    if (big[i]) { info.num_layers = (page[i] as CompItem).numLayers; info.layers_listed = false; }
-    room -= jsonSize(info) + 1;
-    if (room < 0 && items.length) break; // always at least one item, so paging moves on
-    items.push(info);
-  }
-  // all the other comps' layers or none, so layers_listed holds for the whole page
-  withLayers = total <= PROJECT_LAYERS_MAX && items.length === page.length;
-  for (i = 0; withLayers && i < items.length; i++) {
-    it = page[i]; lists[i] = [];
-    if (!(it instanceof CompItem) || big[i]) continue;
-    room -= 12; // "layers":[],
-    for (j = 1; j <= it.numLayers && room >= 0; j++) { info = layerBrief(it.layer(j) as AVLayer, it); room -= jsonSize(info) + 1; lists[i].push(info); }
-    if (room < 0) withLayers = false;
-  }
-  for (i = 0; withLayers && i < items.length; i++) { if (page[i] instanceof CompItem && !big[i]) items[i].layers = lists[i]; }
-  o.layers_listed = withLayers;
   if (n !== items.length) { o.matched = n; if (off + items.length < n) o.next_offset = off + items.length; }
   return o;
 };
@@ -66,20 +40,18 @@ C.get_selection = function () {
 };
 
 // A comp and its layers (top of the stack first). On big comps, name / kind / at narrow the list and limit / offset
-// page it; kinds counts every layer by kind. A page ends early when the reply is full, whatever limit asks for.
+// page it; kinds counts every layer by kind.
 C.get_comp = function (a: Args["get_comp"]) {
   need(a, ["comp_id"]);
   var c = getComp(a.comp_id), o = compInfo(c, false), q = a.name ? String(a.name).toLowerCase() : "", lim = a.limit || 150, off = a.offset || 0,
-    rows: LayerJson[] = [], kinds: { [kind: string]: number } = {}, i, l, k, n = 0, row, room = LIST_ROOM - jsonSize(o), full = false;
+    rows = [], kinds: { [kind: string]: number } = {}, i, l, k, n = 0;
   for (i = 1; i <= c.numLayers; i++) {
     l = c.layer(i); k = layerKind(l); kinds[k] = (kinds[k] || 0) + 1;
     if (q && l.name.toLowerCase().indexOf(q) === -1) continue;
     if (a.kind && k !== a.kind) continue;
-    if (has(a, "at") && (a.at < inOf(l) - 1e-6 || a.at >= outOf(l) - 1e-6)) continue;
-    if (n++ < off || full || rows.length >= lim) continue;
-    row = layerBrief(l as AVLayer, c); room -= jsonSize(row) + 1;
-    if (room < 0 && rows.length) { full = true; continue; } // always at least one layer; the rest are only counted
-    rows.push(row);
+    if (has(a, "at") && (a.at < l.inPoint - 1e-6 || a.at >= l.outPoint - 1e-6)) continue;
+    if (n++ < off || rows.length >= lim) continue;
+    rows.push(layerBrief(l as AVLayer, c));
   }
   o.layers = rows;
   if (c.numLayers > 20) o.kinds = kinds;
@@ -96,11 +68,9 @@ C.get_layer = function (a: Args["get_layer"]) {
   return { layers: out };
 };
 
-var DETAIL_LISTS = ["expressions", "effects", "masks", "num_markers", "track_matte", "bounds"];
-
 function layerDetail(l: AVLayer, time: number): Obj {
   var o: Obj = layerInfo(l), names = ["anchor", "position", "scale", "rotation", "opacity"], i, p, v, fx, eff;
-  o.transform = {}; o.expressions = []; // what a layer has none of is left out at the end
+  o.transform = {}; o.expressions = [];
   for (i = 0; i < names.length; i++) {
     try {
       p = resolvePath(l, names[i]); v = safeVal(p, time);
@@ -114,7 +84,7 @@ function layerDetail(l: AVLayer, time: number): Obj {
   });
   o.effects = []; fx = l.property("ADBE Effect Parade");
   if (fx) for (i = 1; i <= fx.numProperties; i++) { eff = fx.property(i); o.effects.push({ index: i, name: eff.name, match_name: eff.matchName, enabled: eff.enabled }); }
-  o.num_markers = safe(function () { return l.property("ADBE Marker").numKeys; });
+  try { o.num_markers = l.property("ADBE Marker").numKeys; } catch (e2) { o.num_markers = 0; }
   o.masks = safe(function () {
     var ms = l.property("ADBE Mask Parade"), out: Obj[] = [], k, m;
     if (!ms) return out;
@@ -129,7 +99,6 @@ function layerDetail(l: AVLayer, time: number): Obj {
     if (!l.hasTrackMatte) return null;
     return { type: matteTypeName(l.trackMatteType), matte_layer_id: safe(function () { return l.trackMatteLayer!.id; }) };
   });
-  for (i = 0; i < DETAIL_LISTS.length; i++) { v = o[DETAIL_LISTS[i]]; if (!v || v.length === 0) delete o[DETAIL_LISTS[i]]; }
   return o;
 }
 
@@ -137,8 +106,6 @@ C.list_properties = function (a: Args["list_properties"]) {
   need(a, ["layer_id"]);
   var l = getLayer(a.layer_id), root: PropertyGroup = l, maxDepth = a.depth === undefined ? 3 : a.depth;
   if (a.group_path) root = resolvePath<PropertyGroup>(l, a.group_path);
-  // a path to one property (scale, a slider) is that property's own row; it used to be an empty list
-  if ((root as any).propertyType === PropertyType.PROPERTY) return { properties: [propRow(root, a.time || 0, a.all === true)] };
   // a group_path straight into a skipped group (e.g. Material Options) lists it
   return { properties: walk(root, 1, maxDepth, a.time || 0, a.all === true || (a.group_path && WALK_SKIP[root.matchName] === 1)) };
 };
@@ -189,10 +156,9 @@ C.get_keyframes = function (a: Args["get_keyframes"]) {
 };
 
 C.find_effects = function (a: Args["find_effects"]) {
-  var qs = String(a.query || "").toLowerCase(), out = [], lim = a.limit || 50, off = a.offset || 0, n = 0, i, e, o: Obj,
-    all = app.effects; // once: After Effects builds the whole list anew each time (4.5 s and more in the loop, 10 ms here)
-  for (i = 0; i < all.length; i++) {
-    e = all[i];
+  var qs = String(a.query || "").toLowerCase(), out = [], lim = a.limit || 50, off = a.offset || 0, n = 0, i, e, o: Obj;
+  for (i = 0; i < app.effects.length; i++) {
+    e = app.effects[i];
     if ((e.displayName + " " + e.matchName + " " + e.category).toLowerCase().indexOf(qs) === -1) continue;
     if (n++ < off || out.length >= lim) continue;
     out.push({ display_name: e.displayName, match_name: e.matchName, category: e.category });

@@ -29,7 +29,6 @@ export const MODULES = [
   "core/lookup.ts",
   "core/describe.ts",
   "core/keys.ts",
-  "core/rollback.ts",
   "core/shapes.ts",
   "core/timing.ts",
   "core/vector.ts",

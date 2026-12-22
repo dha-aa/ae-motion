@@ -29,7 +29,7 @@ C.set_track_matte = function (a: Args["set_track_matte"]) {
   }
   matte = getLayer(a.matte_layer_id);
   if (matte.containingComp.id !== comp.id) fail("BAD_ARGS", "Matte layer is in a different comp", "Use a matte layer from the same comp (get_comp lists them)");
-  if (matte.id === l.id) fail("BAD_ARGS", "A layer cannot be its own matte", "Pass another layer, or null to remove the matte");
+  if (matte.id === l.id) fail("BAD_ARGS", "A layer cannot be its own matte");
   if (typeof l.setTrackMatte === "function") {
     l.setTrackMatte(matte, (TrackMatteType as any)[tm]); // After Effects 23+
   } else {

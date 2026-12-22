@@ -12,14 +12,7 @@ Moves ae-motion from Adobe's CEP to UXP (a major version: After Effects 2027 / 2
 - **The connection runs the other way:** a UXP plugin can't accept connections, so the MCP server listens (on `127.0.0.1`, ports 47700-47719) and the plugin connects to every server running (Claude Code and Claude Desktop at once). The token is never sent: both sides prove they hold it, so another program can neither drive After Effects through the plugin nor pose as it.
 - `run_jsx` runs JavaScript against the UXP API (`app`, the classes and the enums are in scope), not ExtendScript.
 - The panel's Update button asks a connected MCP server to run the update (a UXP plugin can't start programs); afterwards, restart After Effects and your AI client.
-- `get_project` gives only the number of layers (`num_layers`, `layers_listed: false`) for a comp of more than 100 layers when the page has other comps. One comp of captions used to fill most of the reply, or push every other comp's layers out of it. `name` or `get_comp` still list them.
-- Options that would do nothing are errors that say where they belong (a `text` for a solid layer, a blend mode for a camera, a `time` past the comp's end) instead of an "ok" with nothing changed.
-- Smaller replies: `get_camera` about half (only what drives a property, iris only with depth of field), `get_layer` 9 to 17%, `list_properties` 11%, `set_camera`, `set_light`, `set_3d_view` and `delete_range` a quarter to two thirds. What is missing is what the layer does not have.
-- `list_properties` with a path to one property gives that property. After Effects' own refusals (a hidden property, a value out of range, a locked layer) come with a hint.
-- `set_text` returns each range with the fields you passed, read back, so there is no need to read the text again.
-- `set_3d` with `three_d: false` refuses `z`, `orientation`, `rotation` x / y and `material`, which only a 3D layer has.
-- A new evaluation (`test/eval/run.ts`) measures how well a model works with the tools: questions and small jobs in a fixed project, checked by code. `test/compare/run.ts` compares two versions without a model: the same calls on both, with tokens, time and failures side by side.
-- More errors say what to do next. A layer from the wrong comp is named together with both comps (`focus_on_layer_id 12 (Title) is in comp 3 (Intro), not comp 1 (Main)`) instead of "That layer is in a different comp", and a rejected look-at, shake, rig or text reveal expression, a missing menu command, a file without audio and a layer of the wrong kind each come with a way forward.
+- Claude works with you the same way in every project: it renders only when you ask, reads the comp again after you edit by hand and keeps your changes, changes only what you asked for (undo means exactly the earlier version), and studies a reference in full before comparing its frames with yours. The `guide` tool's `workflow` topic has the rules; the first three are also in the server instructions and the render rule in `render_start`'s description, because the guide alone was not enough: people still had to say "don't render yet".
 
 ### Added
 - A `TIMEOUT` says exactly whether the command had started: the plugin reports it, and drops a command that timed out while waiting. A disconnect during a call is `BRIDGE_DOWN` and says the same.
@@ -33,6 +26,20 @@ Moves ae-motion from Adobe's CEP to UXP (a major version: After Effects 2027 / 2
 - `clean_project`: merge duplicate imports, delete unused footage, keep only some comps and what they use, or swap a font in every text layer, with counts of what changed.
 - `set_comp` `guides` / `clear_guides`: layout guides in px or percent. `set_item` `proxy` / `use_proxy`: a lighter stand-in file to work with.
 - `set_text` ranges can be a whole `paragraph` and set paragraph alignment, indents and spacing; `get_text` reports `paragraphs`, `lines` and `overflow` (box text that doesn't fit); `review_motion` warns about box text that overflows its box.
+
+### Fixed
+- `set_text` `left_indent` / `right_indent` were silently ignored (After Effects calls them startIndent / endIndent); they now apply.
+
+### Known gaps
+- Exporting a `.mogrt` file: After Effects (Beta) 27.1's scripting can't (the export fails), so `essential_graphics` sets the template up and the export stays in the Essential Graphics panel.
+- Mesh layers (`add_layer` `kind: mesh`): the colour and material can't be set, because After Effects (Beta) 27.1's UXP API can't reach the mesh material. The mesh is still made, and the result has a `note` saying so.
+
+## 2.28.4 — 2026-12-23
+
+### Changed
+- Back to 2.28.2: the tools, their replies and the server work exactly as they did in that release. Every change in 2.28.3 is taken out, its fixes included, so the problems listed under 2.28.3 can happen again. The version number goes up because installed copies only update to a higher one.
+
+## 2.28.3 — 2026-12-22
 
 ### Fixed
 - `get_project` works on bigger projects without a `limit`. From about 26 comps of 10 layers, or 200 footage files, its reply passed the 25,000-character limit and came back as an error, on the first call every client makes. It now leaves out the layers first (`layers_listed: false`), then returns the items that fit, with `next_offset` for the rest.
@@ -50,9 +57,15 @@ Moves ae-motion from Adobe's CEP to UXP (a major version: After Effects 2027 / 2
 - Path tangents that don't match the vertices are an error; they were dropped without a word.
 - `find_effects` answers in about 10 ms instead of 4.5 s or more. It asked After Effects for the whole effects list again at every step of its search.
 
-### Known gaps
-- Exporting a `.mogrt` file: After Effects (Beta) 27.1's scripting can't (the export fails), so `essential_graphics` sets the template up and the export stays in the Essential Graphics panel.
-- Mesh layers (`add_layer` `kind: mesh`): the colour and material can't be set, because After Effects (Beta) 27.1's UXP API can't reach the mesh material. The mesh is still made, and the result has a `note` saying so.
+### Changed
+- `get_project` gives only the number of layers (`num_layers`, `layers_listed: false`) for a comp of more than 100 layers when the page has other comps. One comp of captions used to fill most of the reply, or push every other comp's layers out of it. `name` or `get_comp` still list them.
+- Options that would do nothing are errors that say where they belong (a `text` for a solid layer, a blend mode for a camera, a `time` past the comp's end) instead of an "ok" with nothing changed.
+- Smaller replies: `get_camera` about half (only what drives a property, iris only with depth of field), `get_layer` 9 to 17%, `list_properties` 11%, `set_camera`, `set_light`, `set_3d_view` and `delete_range` a quarter to two thirds. What is missing is what the layer does not have.
+- `list_properties` with a path to one property gives that property. After Effects' own refusals (a hidden property, a value out of range, a locked layer) come with a hint.
+- `set_text` returns each range with the fields you passed, read back, so there is no need to read the text again.
+- `set_3d` with `three_d: false` refuses `z`, `orientation`, `rotation` x / y and `material`, which only a 3D layer has.
+- A new evaluation (`test/eval/run.ts`) measures how well a model works with the tools: questions and small jobs in a fixed project, checked by code. `test/compare/run.ts` compares two versions without a model: the same calls on both, with tokens, time and failures side by side.
+- More errors say what to do next. A layer from the wrong comp is named together with both comps (`focus_on_layer_id 12 (Title) is in comp 3 (Intro), not comp 1 (Main)`) instead of "That layer is in a different comp", and a rejected look-at, shake, rig or text reveal expression, a missing menu command, a file without audio and a layer of the wrong kind each come with a way forward.
 
 ## 2.28.2 — 2026-12-19
 

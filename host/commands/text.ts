@@ -2,8 +2,7 @@
 // Styling applies to the whole layer; ranges style part of it through TextDocument.characterRange (After Effects
 // 24.3+). Verified in AE 26.3: a range takes font, size, colours, faux styles, caps, tracking, scale and baseline
 // shift; its stroke shows only with applyStroke set explicitly; superscript / subscript are read-only on a range; a
-// whole-layer setter applies that one attribute to every character; and new text drops all part styling
-// (After Effects gives every character the first one's), so set_text carries it over (carryStyles).
+// whole-layer setter applies that one attribute to every character; and new text drops all part styling.
 
 // tool field -> TextDocument attribute, for plain numeric and boolean attributes
 var TEXT_NUM: { [field: string]: string } = {
@@ -96,15 +95,6 @@ function rangeStyle(r: any): Obj {
   return o;
 }
 
-// Adds a range's paragraph fields to its styling o.
-function paragraphStyle(r: any, o: Obj): void {
-  var v = safe(function () { return r.justification; }), k;
-  for (k in TEXT_JUST) { if (TEXT_JUST.hasOwnProperty(k) && v !== undefined && v === (ParagraphJustification as any)[TEXT_JUST[k]]) o.justification = k; }
-  o.first_line_indent = rnd4(safe(function () { return r.firstLineIndent; }));
-  o.left_indent = rnd4(safe(function () { return r.startIndent; })); o.right_indent = rnd4(safe(function () { return r.endIndent; }));
-  o.space_before = rnd4(safe(function () { return r.spaceBefore; })); o.space_after = rnd4(safe(function () { return r.spaceAfter; }));
-}
-
 // Whether the text has part styling: some attribute reads as mixed over the whole text.
 function mixedStyle(doc: any): boolean {
   var n = String(doc.text).length, st, k;
@@ -192,160 +182,6 @@ function styleRange(cr: any, r: RangeArg, skipped: Obj, where: string): void {
   if (has(r, "space_after")) put("space_after", function () { cr.spaceAfter = r.space_after; });
 }
 
-// ----- part styling carried over to new text -----
-
-// Every TextDocument attribute a character range can hold. Colours come before the switches that show them.
-var CARRY = ["font", "fontSize", "fillColor", "strokeColor", "strokeWidth", "applyFill", "applyStroke", "strokeOverFill", "fauxBold", "fauxItalic", "tracking", "baselineShift", "horizontalScale", "verticalScale",
-  "fontCapsOption", "fontBaselineOption", "autoLeading", "leading", "tsume", "ligature", "autoKernType", "noBreak", "digitSet", "baselineDirection", "lineJoinType"];
-// And every paragraph attribute: setting one on a range restyles the whole paragraphs it touches.
-var CARRY_PARA = ["justification", "firstLineIndent", "startIndent", "endIndent", "spaceBefore", "spaceAfter"];
-
-function rawStyle(r: any): Obj {
-  var o: Obj = {}, i: number;
-  for (i = 0; i < CARRY.length; i++) o[CARRY[i]] = safe(function () { return r[CARRY[i]]; });
-  for (i = 0; i < CARRY_PARA.length; i++) o[CARRY_PARA[i]] = safe(function () { return r[CARRY_PARA[i]]; });
-  return o;
-}
-
-/** Characters [start, end) with one styling; sig is that styling as text, to compare it. */
-type StyleSpan = { start: number; end: number; st: Obj; sig: string };
-
-// The spans of [s, e), in order. A range reads undefined for what is mixed inside it, so only mixed ranges are split.
-function styleSpans(doc: any, s: number, e: number, out: StyleSpan[]): StyleSpan[] {
-  var st = rawStyle(doc.characterRange(s, e)), one, k, mid;
-  if (e - s > 1) {
-    one = rawStyle(doc.characterRange(s, s + 1));
-    for (k in one) {
-      if (one[k] === undefined || st[k] !== undefined) continue;
-      mid = Math.floor((s + e) / 2);
-      styleSpans(doc, s, mid, out);
-      return styleSpans(doc, mid, e, out);
-    }
-  }
-  out.push({ start: s, end: e, st: st, sig: JSON.stringify(st) });
-  return out;
-}
-
-function isGap(s: string, i: number): boolean { var c = s.charCodeAt(i); return c <= 32 || c === 160; }
-function isDigit(s: string, i: number): boolean { var c = s.charCodeAt(i); return c >= 48 && c <= 57; }
-
-function wordSpans(s: string): number[][] {
-  var out: number[][] = [], i = 0, j;
-  while (i < s.length) {
-    if (isGap(s, i)) { i++; continue; }
-    for (j = i; j < s.length && !isGap(s, j); j++) {}
-    out.push([i, j]); i = j;
-  }
-  return out;
-}
-
-// The first character in [s, e) with the styling most of them have.
-function commonest(sig: string[], s: number, e: number): number {
-  var n: { [sig: string]: number } = {}, first: { [sig: string]: number } = {}, best = "", i, k;
-  for (i = s; i < e; i++) { k = "s" + sig[i]; if (!n[k]) { n[k] = 0; first[k] = i; } n[k]++; if (!best || n[k] > n[best]) best = k; }
-  return best ? first[best] : s;
-}
-
-// The lines of s, [start, end) without their line break (After Effects stores "\r", a soft return as character 3).
-function lineSpans(s: string): number[][] {
-  var out: number[][] = [], start = 0, i, c;
-  for (i = 0; i <= s.length; i++) {
-    c = i < s.length ? s.charCodeAt(i) : 13;
-    if (c === 13 || c === 10 || c === 3) { out.push([start, i]); start = i + 1; }
-  }
-  return out;
-}
-
-// For each character of now, which character of old it takes its styling from: line by line when there are as many
-// (a big headline over a small line stays so, however their words change), else over the whole text.
-function carryFrom(old: string, now: string, sig: string[]): number[] {
-  var ol = lineSpans(old), nl = lineSpans(now), from: number[] = [], part, i, j, last = old.length - 1;
-  if (ol.length !== nl.length) return carryWords(old, now, sig);
-  for (i = 0; i < nl.length; i++) {
-    part = carryWords(old.substring(ol[i][0], ol[i][1]), now.substring(nl[i][0], nl[i][1]), sig.slice(ol[i][0], ol[i][1]));
-    for (j = 0; j < part.length; j++) from.push(Math.min(ol[i][0] + part[j], last));
-    if (i < nl.length - 1) from.push(ol[i][1]); // the line break
-  }
-  return from;
-}
-
-// The same within one text. Words go with words: the same ones at
-// both ends, then the same ones anywhere, then the changed ones in order when there are as many; other new words take
-// the styling of the words they replace when those had one, else what most of the text had. Inside a changed word the
-// shared start and end keep theirs ($49 to $39: a small $ and big digits stay so). sig: each old character's styling.
-function carryWords(old: string, now: string, sig: string[]): number[] {
-  var ow = wordSpans(old), nw = wordSpans(now), pair: number[] = [], used: boolean[] = [], from: number[] = [], most = commonest(sig, 0, old.length), i, j, a = 0, b = 0, restN: number[] = [], restO: number[] = [], one = true, src;
-  function same(o: number, n: number): boolean { return old.substring(ow[o][0], ow[o][1]) === now.substring(nw[n][0], nw[n][1]); }
-  function word(o: number[], n: number[]): void {
-    var lo = o[1] - o[0], ln = n[1] - n[0], p = 0, s = 0, m, x, c;
-    while (p < lo && p < ln && old.charAt(o[0] + p) === now.charAt(n[0] + p)) p++;
-    while (s < lo - p && s < ln - p && old.charAt(o[1] - 1 - s) === now.charAt(n[1] - 1 - s)) s++;
-    m = lo - p - s;
-    for (x = 0; x < ln; x++) {
-      if (x < p) c = o[0] + x;
-      else if (x >= ln - s) c = o[1] - (ln - x);
-      else if (p + s === 0 && lo !== ln) c = commonest(sig, o[0], o[1]);
-      else if (m > 0) c = o[0] + p + Math.min(x - p, m - 1);
-      // added inside the word: as the character before it, or the one after when only that is the same sort ($49 to $149)
-      else { c = o[0] + p; if (p > 0 && (s === 0 || isDigit(old, c) !== isDigit(now, n[0] + x) || isDigit(old, c - 1) === isDigit(now, n[0] + x))) c--; }
-      from[n[0] + x] = c;
-    }
-  }
-  while (a < ow.length && a < nw.length && same(a, a)) { pair[a] = a; used[a] = true; a++; }
-  while (b < ow.length - a && b < nw.length - a && same(ow.length - 1 - b, nw.length - 1 - b)) { pair[nw.length - 1 - b] = ow.length - 1 - b; used[ow.length - 1 - b] = true; b++; }
-  for (i = a; i < nw.length - b; i++) {
-    for (j = a; j < ow.length - b; j++) { if (!used[j] && same(j, i)) { pair[i] = j; used[j] = true; break; } }
-    if (pair[i] === undefined) restN.push(i);
-  }
-  for (j = a; j < ow.length - b; j++) { if (!used[j]) restO.push(j); }
-  if (restO.length === restN.length) { for (i = 0; i < restN.length; i++) pair[restN[i]] = restO[i]; }
-  for (i = 0; i < nw.length; i++) { if (pair[i] !== undefined) word(ow[pair[i]], nw[i]); }
-  if (restO.length !== restN.length) {
-    src = restO.length ? ow[restO[0]][0] : most;
-    for (i = 0; i < restO.length; i++) { for (j = ow[restO[i]][0]; j < ow[restO[i]][1]; j++) { if (sig[j] !== sig[src]) one = false; } }
-    for (i = 0; i < restN.length; i++) { for (j = nw[restN[i]][0]; j < nw[restN[i]][1]; j++) from[j] = one ? src : most; }
-  }
-  // spaces and line breaks: the one that followed the same word, else as the word before
-  for (i = 0; i < now.length; i++) {
-    if (from[i] !== undefined) continue;
-    j = i ? from[i - 1] : 0;
-    from[i] = (i && j + 1 < old.length && isGap(old, j + 1)) ? j + 1 : j;
-  }
-  return from;
-}
-
-// Set new text and give its parts the styling they had. What After Effects refuses goes into skipped.
-function carryStyles(doc: any, text: string, skipped: Obj): void {
-  var old = String(doc.text), spans = styleSpans(doc, 0, old.length, []), sig: string[] = [], at: StyleSpan[] = [], from, i, j, n, now;
-  doc.text = text;
-  text = String(doc.text); n = text.length;
-  if (spans.length < 2 || !n) return;
-  for (i = 0; i < spans.length; i++) { for (j = spans[i].start; j < spans[i].end; j++) { sig[j] = spans[i].sig; at[j] = spans[i]; } }
-  // what After Effects gave the new text: the first character's styling, and the last paragraph's layout
-  now = rawStyle(doc.characterRange(0, n));
-  from = carryFrom(old, text, sig);
-  for (i = 0; i < n; i = j) {
-    for (j = i + 1; j < n && sig[from[j]] === sig[from[i]]; j++) {}
-    if (sig[from[i]] !== spans[0].sig) putStyle(doc.characterRange(i, j), at[from[i]].st, now, CARRY, skipped);
-  }
-  // a paragraph (it ends at a line break, not at a soft return) is laid out as the one its first character comes from
-  for (i = 0; i < n; i = j) {
-    for (j = i; j < n && text.charAt(j) !== "\r" && text.charAt(j) !== "\n"; j++) {}
-    j = Math.min(j + 1, n);
-    putStyle(doc.characterRange(i, j), at[from[i]].st, now, CARRY_PARA, skipped);
-  }
-}
-
-// Give a range the attributes of st that differ from base, what it has now.
-function putStyle(cr: any, st: Obj, base: Obj, fields: string[], skipped: Obj): void {
-  var i, k;
-  for (i = 0; i < fields.length; i++) {
-    k = fields[i];
-    if (st[k] === undefined || JSON.stringify(st[k]) === JSON.stringify(base[k])) continue;
-    try { cr[k] = st[k]; } catch (e) { skipped["kept." + k] = errText(e); }
-  }
-}
-
 C.get_text = function (a: Args["get_text"]) {
   need(a, ["layer_id"]);
   var prop = textProp(a), doc = has(a, "time") ? prop.valueAtTime(a.time, false) : prop.value, o = readText(doc), runs: Obj, k, n;
@@ -406,19 +242,14 @@ C.find_fonts = function (a: Args["find_fonts"]) {
 
 C.set_text = function (a: Args["set_text"]) {
   need(a, ["layer_id"]);
-  var prop = textProp(a), doc, k: string, skipped: Obj = {}, hasKeys = prop.numKeys > 0, now, rb, out: Obj, parts = false, newText = false, runs: Obj, st, row: Obj;
+  var prop = textProp(a), doc, k: string, skipped: Obj = {}, hasKeys = prop.numKeys > 0, rb, out: Obj, cleared = false;
   var spans: number[][][] = [], i, j;
   doc = has(a, "time") ? prop.valueAtTime(a.time, false) : prop.value;
   if (a.ranges && !canRange(doc)) fail("UNSUPPORTED", "Styling part of a text needs After Effects 24.3 or later", "Use a text animator with a range selector (add_property) instead");
   if (a.font) checkFont(a.font);
   if (a.ranges) { for (i = 0; i < a.ranges.length; i++) { if (a.ranges[i].font) checkFont(a.ranges[i].font!); } }
-  // After Effects gives new text the first character's styling. Its part styling is carried over, unless ranges say
-  // what it should be; unchanged text keeps it anyway.
-  if (has(a, "text") && a.text !== String(doc.text)) {
-    newText = true; parts = mixedStyle(doc);
-    if (a.ranges || !canRange(doc) || !String(doc.text).length) doc.text = a.text;
-    else carryStyles(doc, a.text, skipped);
-  }
+  // new text drops every part style (After Effects keeps the first character's); unchanged text keeps them
+  if (has(a, "text") && a.text !== String(doc.text)) { cleared = mixedStyle(doc); doc.text = a.text; }
   // resolve every range against the final text before anything changes
   if (a.ranges) { for (i = 0; i < a.ranges.length; i++) spans.push(rangeSpans(a.ranges[i], String(doc.text), i, doc)); }
   if (a.font) doc.font = a.font;
@@ -465,27 +296,14 @@ C.set_text = function (a: Args["set_text"]) {
   if (has(a, "time")) prop.setValueAtTime(a.time, doc);
   else prop.setValue(doc);
   // read back only the fields that were set (get_text returns everything); skipped lists what After Effects refused
-  now = has(a, "time") ? prop.valueAtTime(a.time, false) : prop.value;
-  rb = readText(now);
+  rb = readText(has(a, "time") ? prop.valueAtTime(a.time, false) : prop.value);
   out = {};
   for (k in a) { if (a.hasOwnProperty(k) && rb.hasOwnProperty(k)) out[k] = rb[k]; }
   if (a.ranges) {
     out.ranges = [];
-    for (i = 0; i < spans.length; i++) {
-      for (j = 0; j < spans[i].length; j++) {
-        row = { start: spans[i][j][0], end: spans[i][j][1], text: String(now.text).substring(spans[i][j][0], spans[i][j][1]) };
-        st = rangeStyle(now.characterRange(row.start, row.end));
-        paragraphStyle(now.characterRange(row.start, row.end), st);
-        for (k in a.ranges[i]) { if (st.hasOwnProperty(k)) row[k] = st[k]; }
-        out.ranges.push(row);
-      }
-    }
-  } else if (newText && parts && mixedStyle(now)) {
-    // the styling carried over, as get_text shows it
-    runs = styledRuns(now);
-    for (k in runs) { if (runs.hasOwnProperty(k)) out[k] = runs[k]; }
+    for (i = 0; i < spans.length; i++) { for (j = 0; j < spans[i].length; j++) out.ranges.push({ start: spans[i][j][0], end: spans[i][j][1], text: String(doc.text).substring(spans[i][j][0], spans[i][j][1]) }); }
   }
-  if (newText && parts && (a.ranges || !out.ranges)) out.ranges_cleared = true;
+  if (cleared) out.ranges_cleared = true;
   for (k in skipped) { if (skipped.hasOwnProperty(k)) { out.skipped = skipped; break; } }
   return out;
 };

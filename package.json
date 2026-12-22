@@ -1,6 +1,6 @@
 {
   "name": "ae-motion-mcp",
-  "version": "2.28.2",
+  "version": "2.28.4",
   "description": "MCP server for building, animating, previewing and rendering motion graphics in Adobe After Effects (UXP plugin)",
   "keywords": [
     "mcp",

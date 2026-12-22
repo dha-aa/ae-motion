@@ -66,12 +66,6 @@ function pickLayers(ids: number[], comp?: CompItem): AVLayer[] {
   return out;
 }
 
-// Fail unless l is in comp; arg is the tool argument (or its role) that named the layer.
-function needInComp(l: Layer, comp: CompItem, arg: string): void {
-  var c = l.containingComp;
-  if (c.id !== comp.id) fail("BAD_ARGS", arg + " " + l.id + " (" + l.name + ") is in comp " + c.id + " (" + c.name + "), not comp " + comp.id + " (" + comp.name + ")", "Pass a layer of comp " + comp.id + " (get_comp lists them)");
-}
-
 // Return the comp shared by all layers, or fail.
 function sameComp(layers: Layer[]): CompItem {
   var comp = layers[0].containingComp, i;

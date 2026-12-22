@@ -42,34 +42,6 @@ for (const f of fs.readdirSync(path.join(ROOT, "src"), { recursive: true }) as s
 }
 report(!plainObjects.length, "schemas use z.strictObject, never z.object" + (plainObjects.length ? ": " + plainObjects.join(", ") : ""));
 
-// 1a2. an error that is not about a wrong value says what to do next: a BAD_ARGS message can list the valid values
-// itself, but "expression failed" or "not found" alone leaves the model stuck
-/** The arguments of the call whose "(" is at open, as text: split at its own commas, not those in strings or brackets. */
-function callArgs(text: string, open: number): string[] {
-  const args = [""];
-  let depth = 0, quote = "";
-  for (let i = open; i < text.length; i++) {
-    const c = text[i];
-    if (quote) { args[args.length - 1] += c; if (c === "\\") args[args.length - 1] += text[++i]; else if (c === quote) quote = ""; continue; }
-    if (c === '"' || c === "'" || c === "`") quote = c;
-    if ("([{".includes(c) && depth++ === 0) continue;
-    if (")]}".includes(c) && --depth === 0) break;
-    if (c === "," && depth === 1) args.push(""); else args[args.length - 1] += c;
-  }
-  return args.map((a) => a.trim()).filter(Boolean);
-}
-const hintless: string[] = [];
-let withCode = 0;
-for (const dir of ["host", "src"]) for (const f of fs.readdirSync(path.join(ROOT, dir), { recursive: true }) as string[]) {
-  if (!f.endsWith(".ts") || f.endsWith(".d.ts")) continue;
-  const text = fs.readFileSync(path.join(ROOT, dir, f), "utf8");
-  for (const m of text.matchAll(/\b(?:fail|new AeToolError)\(\s*"(?:AE_ERROR|UNSUPPORTED|NOT_FOUND)"/g)) {
-    withCode++;
-    if (callArgs(text, text.indexOf("(", m.index)).length < 3) hintless.push(`${dir}/${f}:${text.slice(0, m.index).split("\n").length}`);
-  }
-}
-report(!hintless.length && withCode > 50, `every AE_ERROR, UNSUPPORTED and NOT_FOUND error has a hint (${withCode} checked)` + (hintless.length ? ": " + hintless.join(", ") : ""));
-
 // 1b. one version everywhere: package.json, the plugin manifest and the host stamp
 const pkgVersion: string = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8")).version;
 const pluginVersion: string = JSON.parse(fs.readFileSync(path.join(ROOT, "uxp", "plugin", "manifest.json"), "utf8")).version;
