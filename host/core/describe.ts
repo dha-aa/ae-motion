@@ -38,7 +38,7 @@ function blendModeName(v: BlendingMode): string | undefined {
 // A layer as JSON. Only non-default values are included, to keep get_comp and every result that describes a layer
 // small (the server instructions tell clients a missing flag means false, blend NORMAL, stretch 100, enabled true).
 function layerInfo(l: AVLayer): LayerJson {
-  var o: LayerJson = { id: l.id, index: l.index, name: l.name, kind: layerKind(l), "in": l.inPoint, "out": l.outPoint, start: l.startTime, comp_id: l.containingComp.id, label: l.label },
+  var o: LayerJson = { id: l.id, index: l.index, name: l.name, kind: layerKind(l), "in": inOf(l), "out": outOf(l), start: l.startTime, comp_id: l.containingComp.id, label: l.label },
     bm = safe(function () { return blendModeName(l.blendingMode); }), st = safe(function () { return l.stretch; });
   if ((o.kind === "precomp" || o.kind === "footage") && l.source) o.source_id = l.source.id; // the comp / footage item it plays
   if (l.parent) o.parent_id = l.parent.id;
@@ -59,14 +59,14 @@ function layerRef(l: Layer): Obj { return { id: l.id, index: l.index, name: l.na
 // layerRef plus timing, for the timeline tools.
 function layerTiming(l: AVLayer): Obj {
   var o = layerRef(l), st = safe(function () { return l.stretch; });
-  o["in"] = l.inPoint; o.out = l.outPoint; o.start = l.startTime;
+  o["in"] = inOf(l); o.out = outOf(l); o.start = l.startTime;
   if (st !== undefined && st !== 100) o.stretch = st;
   return o;
 }
 
 var LAYER_FIELDS: { [field: string]: (l: AVLayer) => any } = {
-  name: function (l) { return l.name; }, start: function (l) { return l.startTime; }, "in": function (l) { return l.inPoint; },
-  out: function (l) { return l.outPoint; }, stretch: function (l) { return l.stretch; }, parent_id: function (l) { return l.parent ? l.parent.id : null; },
+  name: function (l) { return l.name; }, start: function (l) { return l.startTime; }, "in": function (l) { return inOf(l); },
+  out: function (l) { return outOf(l); }, stretch: function (l) { return l.stretch; }, parent_id: function (l) { return l.parent ? l.parent.id : null; },
   enabled: function (l) { return l.enabled; }, locked: function (l) { return l.locked; }, shy: function (l) { return l.shy; },
   solo: function (l) { return l.solo; }, label: function (l) { return l.label; }, three_d: function (l) { return l.threeDLayer; },
   blend_mode: function (l) { return blendModeName(l.blendingMode); }, motion_blur: function (l) { return l.motionBlur; },
@@ -96,7 +96,7 @@ function layerFieldsSet(l: AVLayer, args: Obj): Obj {
   var o = layerRef(l), k: string;
   for (k in args) {
     if (!args.hasOwnProperty(k) || !LAYER_FIELDS.hasOwnProperty(k)) continue;
-    if (k === "start" || k === "in" || k === "out" || k === "stretch") { o.start = l.startTime; o["in"] = l.inPoint; o.out = l.outPoint; }
+    if (k === "start" || k === "in" || k === "out" || k === "stretch") { o.start = l.startTime; o["in"] = inOf(l); o.out = outOf(l); }
     o[k] = safe(function () { return LAYER_FIELDS[k](l); });
   }
   return o;
@@ -211,6 +211,9 @@ function walkShows(p: any, layer: AVLayer): boolean {
   if (WALK_SKIP[m]) return false;
   if (WALK_3D[m] && !safe(function () { return layer.threeDLayer; })) return false;
   if (m === "ADBE Layer Styles" && !stylesOn(p)) return false;
+  // time remapping on a layer that has none on, and levels on a layer without sound, say nothing
+  if (m === "ADBE Time Remapping" && !safe(function () { return layer.timeRemapEnabled; })) return false;
+  if (m === "ADBE Audio Group" && !safe(function () { return layer.hasAudio; })) return false;
   if (otherMeshGroup(m, layer)) return false;
   if (/^ADBE Position_\d$/.test(m) && !safe(function () { return p.propertyGroup(1).property("ADBE Position").dimensionsSeparated; })) return false;
   if (p.propertyType !== PropertyType.PROPERTY && p.numProperties === 0) return false;
@@ -224,27 +227,33 @@ function dropdownName(p: any): string | null {
   return typeof s === "string" && s.length > 0 ? s : null;
 }
 
+// One property as list_properties shows it: a row with a value_type (no type field); num_keys only when it is animated.
+function propRow(p: any, time: number, all?: boolean | "", index?: number): Obj {
+  var node: Obj = { name: p.name, match_name: p.matchName }, v, dn;
+  if (index) node.index = index;
+  node.value_type = vt(p); if (p.numKeys) node.num_keys = p.numKeys;
+  if (p.canSetExpression && p.expressionEnabled) node.expression = all || p.expression.length <= WALK_EXPR ? p.expression : p.expression.substr(0, 120) + " [cut: " + p.expression.length + " chars, get_keyframes has it all]";
+  v = safeVal(p, time); if (v !== undefined) node.value = v;
+  if (p.propertyValueType === PropertyValueType.OneD) {
+    dn = dropdownName(p);
+    if (dn !== null) { node.value_name = dn; if (all) node.options = dropdownItems(p.propertyParameters); }
+  }
+  return node;
+}
+
 // Walk a property group down to maxDepth (list_properties). Groups have type group | indexed_group. Children of an
 // indexed group carry their index (paths address them by it); others are addressed by match name. Empty groups and
 // the WALK_SKIP groups are left out unless all is set.
 // all: truthy to list everything (list_properties passes "" for an empty group_path)
 function walk(g: PropertyGroup, depth: number, maxDepth: number, time: number, all?: boolean | ""): Obj[] {
-  var out: Obj[] = [], i, p: any, node: Obj, v, dn, indexed = g.propertyType === PropertyType.INDEXED_GROUP;
+  var out: Obj[] = [], i, p: any, node: Obj, indexed = g.propertyType === PropertyType.INDEXED_GROUP;
   for (i = 1; i <= g.numProperties; i++) {
     p = g.property(i);
     if (!all && !walkShows(p, layerOf(p))) continue;
-    node = { name: p.name, match_name: p.matchName };
-    if (indexed) node.index = i;
-    if (p.propertyType === PropertyType.PROPERTY) {
-      // a property is the node with a value_type (no type field); num_keys only when it is animated
-      node.value_type = vt(p); if (p.numKeys) node.num_keys = p.numKeys;
-      if (p.canSetExpression && p.expressionEnabled) node.expression = all || p.expression.length <= WALK_EXPR ? p.expression : p.expression.substr(0, 120) + " [cut: " + p.expression.length + " chars, get_keyframes has it all]";
-      v = safeVal(p, time); if (v !== undefined) node.value = v;
-      if (p.propertyValueType === PropertyValueType.OneD) {
-        dn = dropdownName(p);
-        if (dn !== null) { node.value_name = dn; if (all) node.options = dropdownItems(p.propertyParameters); }
-      }
-    } else {
+    if (p.propertyType === PropertyType.PROPERTY) node = propRow(p, time, all, indexed ? i : 0);
+    else {
+      node = { name: p.name, match_name: p.matchName };
+      if (indexed) node.index = i;
       node.type = p.propertyType === PropertyType.INDEXED_GROUP ? "indexed_group" : "group";
       if (depth < maxDepth) node.children = walk(p, depth + 1, maxDepth, time, all); else node.num_children = p.numProperties;
     }

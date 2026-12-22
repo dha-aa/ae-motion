@@ -23,7 +23,7 @@ const Material = z.strictObject({
 export function registerScene3dTools(r: ToolRegistry): void {
   r.bridged(
     "get_camera",
-    "Read a camera: lens (zoom px, focal length mm on a 36 mm film width, horizontal and vertical field of view), depth of field, focus distance, aperture, blur level, iris, position, point of interest, orientation, rotation, whether it is two-node, and what drives each property (static, keyframes, rig, shake, look-at or an expression). time defaults to 0.",
+    "Read a camera: lens (zoom px, focal length mm on a 36 mm film width, horizontal and vertical field of view), depth of field, focus distance, aperture, blur level, iris (while depth of field is on), position, point of interest, orientation, rotation, whether it is two-node, and driven_by: what drives a property that is not static (keyframes, rig, shake, look-at or an expression). time defaults to 0.",
     { layer_id: id("Camera layer"), time: Time.optional() },
     { readOnly: true },
   );
@@ -61,9 +61,9 @@ export function registerScene3dTools(r: ToolRegistry): void {
 
   r.bridged(
     "camera_shake",
-    "Add handheld shake (wiggle expressions, works over keyframes). amount in px, rotation_amount in degrees, frequency per second, octaves adds detail, include_depth shakes z, seed changes the pattern. remove true takes it off.",
+    "Add handheld shake (wiggle expressions, works over keyframes). amount in px, rotation_amount in degrees, frequency per second, octaves adds detail, include_depth shakes z, seed changes the pattern. remove true takes every shake off (or target's only).",
     {
-      layer_id: id("Camera layer"), target: z.enum(["position", "point_of_interest", "rotation", "all"]).optional().describe("What shakes (default position)"), amount: z.number().min(0).optional().describe("px (default 10)"),
+      layer_id: id("Camera layer"), target: z.enum(["position", "point_of_interest", "rotation", "all"]).optional().describe("What shakes (default position; all with remove)"), amount: z.number().min(0).optional().describe("px (default 10)"),
       rotation_amount: z.number().min(0).optional().describe("Degrees (default 0.3)"), frequency: z.number().positive().optional().describe("Shakes per second (default 2)"), octaves: z.number().int().min(1).max(8).optional().describe("Detail layers (default 2)"),
       include_depth: z.boolean().optional().describe("Shake z too"), seed: z.number().int().optional().describe("Pattern number (default 1)"), remove: z.boolean().optional().describe("Take the shake off"),
     },

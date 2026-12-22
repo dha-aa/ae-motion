@@ -10,10 +10,21 @@ All notable changes. Versions follow [semantic versioning](https://semver.org); 
 - `set_camera`, `set_light` and `set_3d` change nothing when the call fails. A wrong `focus_on_layer_id` or `look_at_layer_id`, a value on an animated property, or a setting the layer does not have (a falloff distance without falloff) used to leave the new name, zoom, intensity or position in place although the call returned an error. A number out of a property's range now says what the range is.
 - `set_text` with new text keeps the styling of its parts. Changing `$49` to `$39` made the big white digits small and orange like the `$`, because After Effects gives new text the first character's style. The same words now keep their styling and a changed word takes that of the word it replaces; the result's `ranges` show what came out. Lines keep their own styling, and paragraphs their alignment, indents and spacing (a centred last line used to centre the whole text). Passing `ranges` with the text still means only those apply.
 - `set_text` `left_indent` / `right_indent` were silently ignored (After Effects calls them startIndent / endIndent); they now apply.
+- A call that fails changes nothing, in every tool. A wrong value halfway through (the second key of `set_keyframes`, one effect parameter, one switch of `set_layer`, an unreadable file for `import_footage`) used to leave the first half in place, with layers, folders or effects nobody asked for.
+- `apply_preset` puts the preset on the layer it names. After Effects applies presets to the selected layers, so it often landed on another one. It also returns the effects it added.
+- `render_start` with a template name After Effects does not have is refused with the installed names. It used to sit at "running" with no render behind it. A render that ends with only an error now fails at once too.
+- Reversed layers (negative `stretch`) keep their place in time; they used to land before the comp's start, with `in` and `out` swapped. Split, trim, shift and `get_comp` `at` work on them.
+- `add_layer` keeps the `duration` asked for on solids, and gives a light its `color`.
+- `set_layer` can show and solo a layer in one call, and refuses a parent from another comp, a layer's own child as its parent, or an `out` before its `in`.
+- `link_layers` with `jump: true` keeps the layer's own values when it unlinks too. `beat_markers` leaves a muted track muted. `camera_shake` `remove: true` takes every shake off, not only position.
+- Path tangents that don't match the vertices are an error; they were dropped without a word.
 - `find_effects` answers in about 10 ms instead of 4.5 s or more. It asked After Effects for the whole effects list again at every step of its search.
 
 ### Changed
 - `get_project` gives only the number of layers (`num_layers`, `layers_listed: false`) for a comp of more than 100 layers when the page has other comps. One comp of captions used to fill most of the reply, or push every other comp's layers out of it. `name` or `get_comp` still list them.
+- Options that would do nothing are errors that say where they belong (a `text` for a solid layer, a blend mode for a camera, a `time` past the comp's end) instead of an "ok" with nothing changed.
+- Smaller replies: `get_camera` about half (only what drives a property, iris only with depth of field), `get_layer` 9 to 17%, `list_properties` 11%, `set_camera`, `set_light`, `set_3d_view` and `delete_range` a quarter to two thirds. What is missing is what the layer does not have.
+- `list_properties` with a path to one property gives that property. After Effects' own refusals (a hidden property, a value out of range, a locked layer) come with a hint.
 - `set_text` returns each range with the fields you passed, read back, so there is no need to read the text again.
 - `set_3d` with `three_d: false` refuses `z`, `orientation`, `rotation` x / y and `material`, which only a 3D layer has.
 - A new evaluation (`test/eval/run.ts`) measures how well a model works with the tools: questions and small jobs in a fixed project, checked by code. `test/compare/run.ts` compares two versions without a model: the same calls on both, with tokens, time and failures side by side.
