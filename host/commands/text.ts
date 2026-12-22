@@ -197,7 +197,7 @@ function styleRange(cr: any, r: RangeArg, skipped: Obj, where: string): void {
 // Every TextDocument attribute a character range can hold. Colours come before the switches that show them.
 var CARRY = ["font", "fontSize", "fillColor", "strokeColor", "strokeWidth", "applyFill", "applyStroke", "strokeOverFill", "fauxBold", "fauxItalic", "tracking", "baselineShift", "horizontalScale", "verticalScale",
   "fontCapsOption", "fontBaselineOption", "autoLeading", "leading", "tsume", "ligature", "autoKernType", "noBreak", "digitSet", "baselineDirection", "lineJoinType"];
-// ... and every paragraph attribute: setting one on a range restyles the whole paragraphs it touches.
+// And every paragraph attribute: setting one on a range restyles the whole paragraphs it touches.
 var CARRY_PARA = ["justification", "firstLineIndent", "startIndent", "endIndent", "spaceBefore", "spaceAfter"];
 
 function rawStyle(r: any): Obj {
