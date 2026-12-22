@@ -38,7 +38,7 @@ node $D smoke         # comp -> shapes -> eased keys -> preview PNG -> delete co
 | `call <tool> [json]` | One tool call. Prints the result JSON; images are saved to `$SHOTS`. Exit 1 on any error |
 | `script <file\|->` | Many calls in **one** server session, one JSON per line: `{"tool":..., "args":..., "allowError":true?}`. `"$N.field.path"` in args is replaced by result N's value (0-based). Stops at the first error unless `allowError`; fix that line and resume a file with `script <file> --from N` |
 | `bridge <cmd> [json]` | Raw host command to the plugin, bypassing the MCP server (zod, sandbox, run_jsx gate). Reaches non-tool commands `get_selection`, `prepare_render` |
-| `reload-host` | `npm run build:host`, then waits for the plugin to reconnect (the UXP Developer Tool's Watch reloads it) |
+| `reload-host` | `npm run build:host`, then puts the new `host.js` into the running plugin (the UXP Developer Tool's Watch isn't needed) |
 | `--fake` | (flag) Start a fake plugin that echoes `{fake, cmd, args, id}`: see exactly what the server forwards to AE, no AE needed. Previews come back as a blank PNG |
 | `--allow-jsx` | (flag) Spawn the server with `AE_MCP_ALLOW_JSX=1` |
 
@@ -60,7 +60,7 @@ EOF
 ### Iterating on host/ changes
 
 ```bash
-node $D reload-host                # build:host, then the plugin (Load & Watch) reloads and reconnects
+node $D reload-host                # build:host, then the running plugin uses the new host.js
 node $D bridge <your_command> '{}' # or: node $D call <tool> '{...}'
 ```
 
@@ -123,4 +123,4 @@ The live suite **replaces the open project**: run it only when `get_project` sho
 
 - **`status` → `"plugin":"not connected"`**: the panel isn't open (Window > UXP Plugins > AE Motion MCP), or the UXP Developer Tool unloaded it.
 - **`.../dist/index.js not found: run npm run build`**: the driver runs from the repo root and needs a build. `npm test` also rebuilds.
-- **`Unknown command: <name>` after editing host/**: the plugin still runs the old host.js. `node $D reload-host` (Load & Watch), or reinstall an installed plugin.
+- **`Unknown command: <name>` after editing host/**: the plugin still runs the old host.js. `node $D reload-host`, or reinstall an installed plugin.

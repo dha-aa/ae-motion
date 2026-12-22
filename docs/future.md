@@ -80,7 +80,8 @@ Done on the branch since: `host/` is modern JavaScript (ES2022, TypeScript 7 onl
 
 - Everything on `main` up to 2.28.2 and the work after it: smaller `get_project` / `get_comp` replies, `set_camera` / `set_light` / `set_3d` that change nothing when they fail, part styling kept on new text, hints on every error, the faster `find_effects`, and the evaluation and compare scripts. Left out: the CEP panel's own files.
 - Adapted here: new text also keeps paragraph styling (a UXP-only feature), the hint check reads the source itself (no TypeScript 5.9 on this branch), and `test/compare/run.ts` swaps `host.js` inside the plugin instead of loading ExtendScript.
-- `npm test` passes. The live tests have not been run on this merge yet: run them, and `test/compare/run.ts` once, in After Effects (Beta).
+- Checked in After Effects (Beta) 27.2 (27.2x9): the live tests pass 42/42, and `test/compare/run.ts` against the branch before the merge shows nothing newly failing, 22% fewer tokens over its calls and `find_effects` in 8 ms instead of 6.3 s.
+- Found there: new text takes the first character's styling but the last paragraph's layout, so every paragraph is laid out again (`carryStyles`).
 
 ### Next steps
 

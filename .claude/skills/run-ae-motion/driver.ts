@@ -16,8 +16,8 @@
 //                              <file>.results.json (written by every script run); fix the failed line first
 //   bridge <cmd> [json]        send a host command straight to the plugin, bypassing the MCP server
 //                              (also reaches non-tool commands: get_selection, prepare_render)
-//   reload-host                rebuild uxp/plugin/host.js; the UXP Developer Tool's Watch reloads the plugin, and
-//                              this waits until it connects again (an installed plugin: re-run the installer)
+//   reload-host                rebuild uxp/plugin/host.js and put it into the running plugin, until that is loaded again
+//                              (an installed plugin keeps its own copy: re-run the installer)
 //   smoke                      end-to-end: comp -> shapes -> eased keys -> preview PNG -> delete comp (leaves nothing behind)
 //
 //   --fake       start a fake plugin (echoes {fake, cmd, args, id}; previews are a blank PNG) instead of After Effects
@@ -31,6 +31,7 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { PNG } from "pngjs";
 import type { CallToolResult } from "@modelcontextprotocol/server";
+import { hostSwap } from "../../../test/compare/host-swap.ts";
 import { startFakePlugin, type FakePlugin } from "../../../test/fake-plugin.ts";
 
 type Json = Record<string, any>; // free-form tool args and results
@@ -245,15 +246,17 @@ switch (cmd) {
     break;
   }
   case "reload-host": {
-    // the UXP Developer Tool's Watch reloads the plugin when its files change; the plugin then connects again
+    // the new host.js goes into the running plugin by itself: the UXP Developer Tool's Watch may be off, and the plugin
+    // then answers with the old code. With Watch on the plugin also reloads, hence the wait.
     const built = spawn(process.platform === "win32" ? "npm.cmd" : "npm", ["run", "build:host"], { cwd: ROOT, stdio: "inherit", shell: process.platform === "win32" });
     const status = await new Promise<number | null>((r) => built.on("close", r));
     if (status !== 0) die("npm run build:host failed");
     await new Promise((r) => setTimeout(r, 1500)); // the reload
     const b = await connectedBridge(10000);
-    print(b ? { reloaded: "uxp/plugin/host.js", plugin: b.plugin, note: "An installed plugin (not loaded by the UXP Developer Tool) needs scripts/install-plugin.ts --install and a restart" } : { reloaded: false, hint: NOT_CONNECTED });
+    const r = await b?.run("run_jsx", { code: hostSwap(path.join(ROOT, "uxp", "plugin", "host.js")) }, 10000);
+    print(b && r?.ok ? { reloaded: "uxp/plugin/host.js", plugin: b.plugin, note: "Until the plugin is loaded again. A change in uxp/plugin/main.js or the manifest needs Unload and Load in the UXP Developer Tool; an installed plugin, scripts/install-plugin.ts --install and a restart" } : { reloaded: false, hint: b ? r : NOT_CONNECTED });
     b?.close();
-    code = b ? 0 : 1;
+    code = r?.ok ? 0 : 1;
     break;
   }
   case "smoke": {

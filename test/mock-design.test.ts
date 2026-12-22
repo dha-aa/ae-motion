@@ -34,7 +34,8 @@ class Prop {
 
 // A TextDocument with per-character styling, as After Effects 24.3+ (verified in AE 26.3): a whole-document setter
 // styles every character, a getter reads the first one; characterRange(start, end) reads undefined where the range is
-// mixed and throws outside the text; new text takes the first character's style everywhere (part styling is lost);
+// mixed and throws outside the text; new text takes the first character's style everywhere, but the LAST paragraph's
+// alignment, indents and spacing (part styling is lost);
 // superscript is read-only on a range.
 // UXP (After Effects 27.1): paragraph attributes are set through a characterRange too (they reach every paragraph the
 // range touches; modelled per character); paragraphRange(i, j) only gives the character span; the indents are
@@ -42,12 +43,13 @@ class Prop {
 // throws on point text.
 const CHAR_ATTRS = ["font", "fontSize", "fillColor", "applyFill", "strokeColor", "strokeWidth", "applyStroke", "fauxBold", "fauxItalic", "tracking", "baselineShift", "horizontalScale", "verticalScale", "fontCapsOption",
   "justification", "firstLineIndent", "startIndent", "endIndent", "spaceBefore", "spaceAfter"];
+const PARA_ATTRS = ["justification", "firstLineIndent", "startIndent", "endIndent", "spaceBefore", "spaceAfter"];
 function makeDoc(text, style) {
   const base = { fontCapsOption: 0, horizontalScale: 1, verticalScale: 1, baselineShift: 0, fauxItalic: false, applyStroke: false, strokeWidth: 1, fillColor: [1, 1, 1],
     justification: 1, firstLineIndent: 0, startIndent: 0, endIndent: 0, spaceBefore: 0, spaceAfter: 0, ...style };
   const doc = { _chars: [], _text: "" };
   const fill = (n, st) => { doc._chars = Array.from({ length: n }, () => ({ ...st })); };
-  Object.defineProperty(doc, "text", { enumerable: true, get: () => doc._text, set(v) { const first = { ...(doc._chars[0] || base) }; doc._text = v; fill(v.length, first); } });
+  Object.defineProperty(doc, "text", { enumerable: true, get: () => doc._text, set(v) { const first = { ...(doc._chars[0] || base) }, last = doc._chars[doc._chars.length - 1] || base; for (const k of PARA_ATTRS) first[k] = last[k]; doc._text = v; fill(v.length, first); } });
   for (const k of CHAR_ATTRS) {
     Object.defineProperty(doc, k, { enumerable: true, get: () => (doc._chars[0] || base)[k], set(v) { base[k] = v; for (const c of doc._chars) c[k] = v; } });
   }
@@ -460,6 +462,14 @@ t("set_text keeps part styling when the text changes: same words, the word that 
     const r = ok(w.call("set_text", { layer_id: id, text: "A new title\rSecond\rEnd" })), at = (i, k) => layer.doc._chars[i][k];
     assert.deepEqual([at(0, "justification"), at(12, "justification"), at(12, "spaceBefore"), at(12, "startIndent"), at(12, "fontSize"), at(19, "justification"), at(19, "spaceBefore"), at(19, "fontSize")], [1, 2, 20, 10, 80, 1, 0, 50]);
     assert.equal(r.skipped, undefined);
+  }
+  // the last paragraph is the one After Effects lays new text out as: the others must not take its layout
+  {
+    const w = makeWorld(), id = ok(w.call("add_layer", { comp_id: 1, kind: "text", options: { text: "Title\rSecond" } })).id, layer = w.comp._layers.find((x) => x.id === id);
+    ok(w.call("set_text", { layer_id: id, ranges: [{ paragraph: 1, justification: "center", space_before: 30, size: 40 }] }));
+    ok(w.call("set_text", { layer_id: id, text: "A new title\rAnother line" }));
+    const at = (i) => { const c = layer.doc._chars[i]; return [c.justification, c.spaceBefore, c.fontSize]; };
+    assert.deepEqual([at(0), at(11), at(12), at(23)], [[1, 0, 50], [1, 0, 50], [2, 30, 40], [2, 30, 40]]);
   }
   // whole-layer fields still reach every character, and ranges passed with the text are the only ones
   const w = makeWorld(), id = ok(w.call("add_layer", { comp_id: 1, kind: "text", options: { text: "$49" } })).id, layer = w.comp._layers.find((x) => x.id === id);

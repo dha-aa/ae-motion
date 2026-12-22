@@ -316,21 +316,23 @@ function carryWords(old: string, now: string, sig: string[]): number[] {
 
 // Set new text and give its parts the styling they had. What After Effects refuses goes into skipped.
 function carryStyles(doc: any, text: string, skipped: Obj): void {
-  var old = String(doc.text), spans = styleSpans(doc, 0, old.length, []), sig: string[] = [], at: StyleSpan[] = [], from, i, j, n;
+  var old = String(doc.text), spans = styleSpans(doc, 0, old.length, []), sig: string[] = [], at: StyleSpan[] = [], from, i, j, n, now;
   doc.text = text;
   text = String(doc.text); n = text.length;
   if (spans.length < 2 || !n) return;
   for (i = 0; i < spans.length; i++) { for (j = spans[i].start; j < spans[i].end; j++) { sig[j] = spans[i].sig; at[j] = spans[i]; } }
+  // what After Effects gave the new text: the first character's styling, and the last paragraph's layout
+  now = rawStyle(doc.characterRange(0, n));
   from = carryFrom(old, text, sig);
   for (i = 0; i < n; i = j) {
     for (j = i + 1; j < n && sig[from[j]] === sig[from[i]]; j++) {}
-    if (sig[from[i]] !== spans[0].sig) putStyle(doc.characterRange(i, j), at[from[i]].st, spans[0].st, CARRY, skipped);
+    if (sig[from[i]] !== spans[0].sig) putStyle(doc.characterRange(i, j), at[from[i]].st, now, CARRY, skipped);
   }
   // a paragraph (it ends at a line break, not at a soft return) is laid out as the one its first character comes from
   for (i = 0; i < n; i = j) {
     for (j = i; j < n && text.charAt(j) !== "\r" && text.charAt(j) !== "\n"; j++) {}
     j = Math.min(j + 1, n);
-    putStyle(doc.characterRange(i, j), at[from[i]].st, spans[0].st, CARRY_PARA, skipped);
+    putStyle(doc.characterRange(i, j), at[from[i]].st, now, CARRY_PARA, skipped);
   }
 }
 
