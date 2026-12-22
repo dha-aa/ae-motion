@@ -44,7 +44,7 @@ src/                        MCP server (TypeScript)
 host/                       TypeScript compiled to ES2022, one closure once built (with uxp/host-prelude.js)
   args.d.ts                 GENERATED: each command's argument types, from the server's tool schemas
   env.d.ts                  declarations: the command table, newer AE APIs, HostArgs
-  core/                     shared helpers: util, lookup, describe, keys, shapes, timing, vector, scene3d, layout
+  core/                     shared helpers: util, lookup, describe, keys, rollback, shapes, timing, vector, scene3d, layout
   commands/                 C.<command> implementations, one file per tool group (mirrors src/tools/)
   dispatch.ts               dispatch(): parse, undo group, run, serialise errors
 
@@ -110,8 +110,8 @@ The plugin reads the folder every second and connects to `ws://localhost:<port>`
 ## Undo and failure semantics
 
 - Each mutating command is wrapped in `app.beginUndoGroup("MCP: <cmd>")` / `endUndoGroup()`, so one tool call is one undo step. The read-only list is `READONLY` in `host/dispatch.ts`.
-- Commands validate what they can before changing anything; a command that fails partway leaves its partial state inside its undo group.
-- Errors raised with `fail(code, message, hint)` in the host keep their code. Anything else becomes `AE_ERROR`, with the first frame of its stack in the hint (a line of `uxp/plugin/host.js`; the `// ---- host/<file> ----` banners map it back to a source file).
+- Commands validate what they can before changing anything. What only After Effects can refuse is put back: a command changes attributes with `put`, properties after `keepProp`, and new layers or folders after `dropOnFail` / `onFail` (`host/core/rollback.ts`), and `host/dispatch.ts` runs those in reverse when the command throws, inside the same undo group. A failed call changes nothing.
+- Errors raised with `fail(code, message, hint)` in the host keep their code. After Effects' own refusals become `AE_ERROR` with a hint for the common ones (`AE_HINTS` in `host/dispatch.ts`); anything else is an `AE_ERROR` with the first frame of its stack in the hint (a line of `uxp/plugin/host.js`; the `// ---- host/<file> ----` banners map it back to a source file).
 - Transport problems never throw in the server: `WsBridge` returns `BRIDGE_DOWN` (no plugin connected within 5 s, or it disconnected during the call: the message says whether the command had started) or `TIMEOUT` (default 30 s). On a timeout or a client cancel the server sends `cancel`, and the plugin drops the command if it has not started (it yields to the event loop between commands, so a cancel that arrived while another command ran is seen first): a command that timed out while waiting never runs late. One already running can't be stopped and finishes. Since the plugin reports `started`, the error says exactly which of the two happened.
 
 ## Security model

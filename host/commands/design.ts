@@ -22,8 +22,10 @@ const ALIGNS = " left right h_center top bottom v_center center ";
 function group(owner: Layer | PropertyGroup, name: string | number): PropertyGroup { return owner.property(name as string) as PropertyGroup; }
 function prop(owner: Layer | PropertyGroup, name: string | number): Property<any> { return owner.property(name as string) as Property<any>; }
 
-// Select exactly this layer (menu commands act on the selection) in its comp, opened in the viewer.
+// Select exactly this layer (menu commands and presets act on the selection) in its comp, opened in the viewer. A
+// locked layer cannot be selected: the command would act on nothing, or on another layer.
 function selectOnly(l: Layer): void {
+  assertUnlocked([l]);
   const c = l.containingComp;
   c.openInViewer();
   for (let i = 1; i <= c.numLayers; i++) c.layer(i).selected = false;
@@ -173,7 +175,7 @@ C.add_layer_style = function (a: Args["add_layer_style"]) {
   for (let i = 1; i <= g.numProperties; i++) names.push(g.property(i).matchName.replace(s[1] + "/", ""));
   // check parameter names first (the style's properties exist even while it is off), so a typo changes nothing;
   // a panel label (size, spread, angle) is taken for its match name when the style has no parameter of that name
-  const keys: { [given: string]: string } = {};
+  const keys: { [given: string]: string } = {}, vals: { [given: string]: any } = {};
   if (a.params) {
     for (const key in a.params) {
       if (!a.params.hasOwnProperty(key)) continue;
@@ -182,18 +184,26 @@ C.add_layer_style = function (a: Args["add_layer_style"]) {
       else errs.push(key);
     }
     if (errs.length) fail("BAD_ARGS", "Unknown " + a.style + " parameter(s): " + errs.join(", "), "Valid names: " + names.join(", "));
+    // and the values, before the style is turned on (it cannot be taken away again, only switched off)
+    for (const key in keys) {
+      if (!keys.hasOwnProperty(key)) continue;
+      try { vals[key] = coerce(prop(g, s[1] + "/" + keys[key]), a.params[key]); } catch (e) { errs.push(key + ": " + ((e as { message?: string }).message || String(e))); }
+    }
+    if (errs.length) fail("BAD_ARGS", "Style params failed, nothing changed: " + errs.join("; "), "Valid names: " + names.join(", "));
   }
   if (!g.enabled || !ls.enabled) {
     selectOnly(l);
     app.executeCommand(s[0]);
     ls = group(l, "ADBE Layer Styles"); g = group(ls, s[1] + "/enabled"); // menu commands can invalidate references
+    onFail(() => { g.enabled = false; });
   }
   if (!g.enabled) fail("AE_ERROR", "After Effects did not turn on the " + a.style + " style", "Check After Effects for an open dialog, then try again");
   if (a.params) {
     for (const key in a.params) {
       if (!a.params.hasOwnProperty(key)) continue;
       const p = prop(g, s[1] + "/" + keys[key]);
-      try { p.setValue(coerce(p, a.params[key])); } catch (e) { errs.push(key + ": " + ((e as { message?: string }).message || String(e))); }
+      if (!p.numKeys) keepProp(p);
+      try { p.setValue(vals[key]); } catch (e) { errs.push(key + ": " + ((e as { message?: string }).message || String(e))); }
     }
     if (errs.length) fail("BAD_ARGS", "Style params failed: " + errs.join("; "), "Valid names: " + names.join(", "));
   }

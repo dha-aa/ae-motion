@@ -368,7 +368,7 @@ t("camera_shake adds marked wiggle expressions, works with moves, and can be rem
   assert.ok(w.pos(cam).expression.startsWith("// ae-motion shake")); assert.ok(w.pos(cam).expression.includes("wiggle(3, 8, 2)")); assert.ok(w.pos(cam).expression.includes("value[2]"));
   assert.ok(w.prop(cam, "ADBE Transform Group", "ADBE Rotate Z").expression.includes("wiggle(3, 0.5, 2)"));
   ok(w.call("camera_move", { layer_id: cam.id, type: "dolly", distance: 100, duration: 1 }), "moves work under a shake");
-  const rm = w.call("camera_shake", { layer_id: cam.id, target: "all", remove: true }); ok(rm); assert.equal(rm.result.applied.length, 3); assert.equal(w.pos(cam).expression, "");
+  const rm = w.call("camera_shake", { layer_id: cam.id, target: "all", remove: true }); ok(rm); assert.equal(rm.result.removed.length, 3); assert.equal(w.pos(cam).expression, "");
   w.pos(cam).expression = "value * 1"; fails(w.call("camera_shake", { layer_id: cam.id }), "BAD_ARGS"); fails(w.call("camera_move", { layer_id: cam.id, type: "dolly", distance: 10, duration: 1 }), "BAD_ARGS");
   const w2 = makeWorld(); const c2 = w2.comp(); const cam2 = w2.camera(c2); w2.call("set_camera", { layer_id: cam2.id, two_node: false });
   fails(w2.call("camera_shake", { layer_id: cam2.id, target: "point_of_interest" }), "BAD_ARGS");
@@ -433,7 +433,7 @@ t("an expression After Effects rejects says how to go on without it", () => {
   const reject = (p) => Object.defineProperty(p, "expressionError", { get() { return p.expression ? "bad" : ""; }, configurable: true });
   const w = makeWorld(), c = w.comp(), cam = w.camera(c), s = w.solid(c, "Subject"); reject(w.poi(cam)); reject(w.pos(cam));
   for (const [tool, args, hint] of [
-    ["set_camera", { look_at_layer_id: s.id, follow: true }, /Leave out follow/], ["camera_shake", {}, /remove: true.*camera_move/], ["camera_rig", { action: "create" }, /undo this step.*camera_move/],
+    ["set_camera", { look_at_layer_id: s.id, follow: true }, /Leave out follow/], ["camera_shake", {}, /remove: true.*camera_move/], ["camera_rig", { action: "create" }, /without a rig \(camera_move\)/],
   ]) { const r = w.call(tool, { layer_id: cam.id, ...args }); fails(r, "AE_ERROR", tool); assert.match(r.error.hint, hint); }
 });
 
@@ -459,7 +459,7 @@ t("set_camera changes nothing when any part of the call fails", () => {
   const was = all(cam); fails(w.call("set_camera", { layer_id: cam.id, zoom: 500, look_at_layer_id: near1.id, follow: true }), "AE_ERROR"); assert.equal(all(cam), was);
   // out of the property's range: After Effects would refuse it halfway
   const lens = w.camera(c), ap = w.opt(lens, "ADBE Camera Aperture"); ap.hasMin = true; ap.minValue = 0;
-  const then = all(lens), r = w.call("set_camera", { layer_id: lens.id, zoom: 500, aperture: -3 }); fails(r, "BAD_ARGS"); assert.match(r.error.hint, /0 or more/); assert.equal(all(lens), then);
+  const then = all(lens), r = w.call("set_camera", { layer_id: lens.id, zoom: 500, aperture: -3 }); fails(r, "BAD_ARGS"); assert.match(r.error.message, /0 or more/); assert.equal(all(lens), then);
 });
 
 // everything a call could have changed on a layer: values, keys and expressions of every property, name, type, 3D
@@ -604,10 +604,10 @@ t("add_layer null takes a position and three_d", () => {
 
 t("set_3d_view runs the matching View menu command and validates", () => {
   const w = makeWorld(); const c = w.comp();
-  const r = w.call("set_3d_view", { view: "front", comp_id: c.id }); ok(r); assert.equal(r.result.menu_item, "Front"); assert.deepEqual(w.world.executed, [r.result.command_id]);
-  const r2 = w.call("set_3d_view", { view: "custom_2", comp_id: c.id }); ok(r2); assert.equal(r2.result.menu_item, "Custom View 2"); assert.equal(w.world.executed.length, 2);
-  const rc = w.call("set_3d_view", { view: "active_camera" }); ok(rc, "uses the active comp once one is open"); assert.equal(rc.result.menu_item, "Active Camera", "no camera yet"); assert.equal(w.world.executed.length, 3);
-  w.camera(c); const rc2 = w.call("set_3d_view", { view: "active_camera" }); ok(rc2); assert.equal(rc2.result.menu_item, "Active Camera (Cam)", "the menu item carries the camera name"); assert.equal(w.world.executed.length, 4);
+  const r = w.call("set_3d_view", { view: "front", comp_id: c.id }); ok(r); assert.equal(r.result.view, "front"); assert.deepEqual(w.world.executed, [2003]);
+  const r2 = w.call("set_3d_view", { view: "custom_2", comp_id: c.id }); ok(r2); assert.equal(w.world.executed[1], 2010);
+  const rc = w.call("set_3d_view", { view: "active_camera" }); ok(rc, "uses the active comp once one is open"); assert.equal(w.world.executed[2], 2000, "no camera yet");
+  w.camera(c); const rc2 = w.call("set_3d_view", { view: "active_camera" }); ok(rc2); assert.equal(w.world.executed[3], 2001, "the menu item carries the camera name");
   fails(w.call("set_3d_view", { view: "sideways", comp_id: c.id }), "BAD_ARGS"); fails(w.call("set_3d_view", { view: "constructor", comp_id: c.id }), "BAD_ARGS");
   const w2 = makeWorld(); fails(w2.call("set_3d_view", { view: "top" }), "BAD_ARGS", "no active comp");
   const w3 = makeWorld(); const c3 = w3.comp(); w3.world.noMenu = true; fails(w3.call("set_3d_view", { view: "top", comp_id: c3.id }), "UNSUPPORTED");
@@ -664,7 +664,7 @@ t("mesh layers: kind mesh, no content box, list_properties shows only their own 
   const w = makeWorld(); const c = w.comp();
   const id = w.call("add_layer", { comp_id: c.id, kind: "mesh", options: { name: "S", mesh: { type: "sphere" } } }).result.id;
   const got = w.call("get_layer", { layer_id: id }); ok(got);
-  assert.equal(got.result.kind, "mesh"); assert.equal(got.result.bounds, null, "its comp-sized box says nothing about the mesh");
+  assert.equal(got.result.kind, "mesh"); assert.equal(got.result.bounds, undefined, "its comp-sized box says nothing about the mesh");
   const names = (r) => r.result.properties.map((p) => p.match_name);
   const shown = names(w.call("list_properties", { layer_id: id, depth: 1 }));
   assert.ok(shown.includes("ADBE SphereMeshOptionsSGrp"), "own group: " + shown);

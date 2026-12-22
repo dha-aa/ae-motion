@@ -27,7 +27,7 @@ C.get_camera = function (a: Args["get_camera"]) {
 // A call that fails changes nothing (a new zoom used to stay when focus_on_layer_id was wrong).
 C.set_camera = function (a: Args["set_camera"]) {
   need(a, ["layer_id"]);
-  var l = camLayer(a.layer_id), W = l.containingComp.width, t = has(a, "time") ? a.time : null, at = t === null ? 0 : t, nlens = 0, z: number | undefined, focus: AVLayer | null = null, look: AVLayer | null = null, poi = tp(l, "ADBE Anchor Point"), orient = l.autoOrient;
+  var l = camLayer(a.layer_id), W = l.containingComp.width, t = has(a, "time") ? a.time : null, at = t === null ? 0 : t, nlens = 0, z: number | undefined, focus: AVLayer | null = null, look: AVLayer | null = null, poi = tp(l, "ADBE Anchor Point"), orient = l.autoOrient, iris: string;
   if (has(a, "zoom")) nlens++;
   if (has(a, "focal_length")) nlens++;
   if (has(a, "fov")) nlens++;
@@ -69,6 +69,7 @@ C.set_camera = function (a: Args["set_camera"]) {
     }
     if (has(a, "name")) l.name = a.name;
   });
+  for (iris in IRIS) if (IRIS.hasOwnProperty(iris) && has(a as Obj, iris)) return camInfo(l, at, true);
   return camInfo(l, at);
 };
 
@@ -232,16 +233,16 @@ C.camera_move = function (a: Args["camera_move"]) {
 
 C.camera_shake = function (a: Args["camera_shake"]) {
   need(a, ["layer_id"]);
-  var l = camLayer(a.layer_id), target = a.target || "position", amount = has(a, "amount") ? a.amount : 10, freq = has(a, "frequency") ? a.frequency : 2,
+  var l = camLayer(a.layer_id), target = a.target || (a.remove ? "all" : "position"), amount = has(a, "amount") ? a.amount : 10, freq = has(a, "frequency") ? a.frequency : 2,
     oct = has(a, "octaves") ? a.octaves : 2, rotAmt = has(a, "rotation_amount") ? a.rotation_amount : 0.3, seed = has(a, "seed") ? a.seed : 1,
     props = [], applied = [], i, p, ex;
   if (target !== "position" && target !== "point_of_interest" && target !== "rotation" && target !== "all") fail("BAD_ARGS", "target must be position, point_of_interest, rotation or all");
   if (!(freq > 0) || amount < 0) fail("BAD_ARGS", "frequency must be greater than 0 and amount 0 or more");
   if (target === "position" || target === "all") props.push({ name: "position", p: tp(l, "ADBE Position"), rot: false });
-  if (target === "point_of_interest" || target === "all") { needTwoNode(l); props.push({ name: "point_of_interest", p: tp(l, "ADBE Anchor Point"), rot: false }); }
+  if (target === "point_of_interest" || target === "all") { if (!a.remove) needTwoNode(l); props.push({ name: "point_of_interest", p: tp(l, "ADBE Anchor Point"), rot: false }); }
   if (target === "rotation" || target === "all") props.push({ name: "roll", p: tp(l, "ADBE Rotate Z"), rot: true });
   for (i = 0; i < props.length; i++) {
-    p = props[i].p;
+    p = props[i].p; keepProp(p);
     if (a.remove) {
       if (p.expressionEnabled && p.expression.indexOf(SHAKEMARK) === 0) { p.expression = ""; applied.push(props[i].name); }
       continue;
@@ -255,7 +256,8 @@ C.camera_shake = function (a: Args["camera_shake"]) {
     if (p.expressionError) { p.expression = ""; fail("AE_ERROR", "Shake expression failed: " + p.expressionError, "camera_shake with remove: true clears any shake already added; key the movement with camera_move instead"); }
     applied.push(props[i].name);
   }
-  return { removed: a.remove === true, applied: applied, amount: amount, rotation_amount: rotAmt, frequency: freq, octaves: oct, seed: seed };
+  if (a.remove) return { removed: applied };
+  return { applied: applied, amount: amount, rotation_amount: rotAmt, frequency: freq, octaves: oct, seed: seed };
 };
 
 // A rig is two 3D nulls ("<camera> Position", "<camera> Target") whose positions drive the camera through expressions.
@@ -264,7 +266,11 @@ C.camera_rig = function (a: Args["camera_rig"]) {
   var l = camLayer(a.layer_id), comp = l.containingComp, posP = tp(l, "ADBE Position"), poiP = tp(l, "ADBE Anchor Point"), names: string[] = [], pairs: [Prop, string][], i, ctrl, ctrlPos, m, existing, info: Obj = { action: a.action, controls: [] };
   if (a.action === "create") {
     needTwoNode(l);
-    if (posP.expressionEnabled || poiP.expressionEnabled) fail("BAD_ARGS", "The camera position or point of interest already has an expression", "Use camera_rig remove first, or clear the expression");
+    for (i = 0; i < 2; i++) {
+      m = i === 0 ? posP : poiP;
+      if (!m.expressionEnabled) continue;
+      fail("BAD_ARGS", "The camera's " + (i === 0 ? "position" : "point of interest") + " already has an expression", m.expression.indexOf(SHAKEMARK) === 0 ? "It is a camera shake: camera_shake remove: true, then add the rig, then the shake again" : (m.expression.indexOf(RIGMARK) === 0 ? "The camera has a rig already: animate its controls, or camera_rig remove" : "Clear it with set_expression and an empty expression"));
+    }
     names = [cleanName(l.name + " Position"), cleanName(l.name + " Target")];
     for (i = 0; i < names.length; i++) {
       existing = null;
@@ -273,14 +279,14 @@ C.camera_rig = function (a: Args["camera_rig"]) {
     }
     pairs = [[posP, names[0]], [poiP, names[1]]];
     for (i = 0; i < pairs.length; i++) {
-      ctrl = comp.layers.addNull(comp.duration);
+      ctrl = comp.layers.addNull(comp.duration); dropOnFail(ctrl); keepProp(pairs[i][0]);
       ctrl.name = pairs[i][1];
       ctrl.threeDLayer = true;
       ctrlPos = ctrl.property("ADBE Transform Group").property("ADBE Position");
       copyAnimation(pairs[i][0], ctrlPos);
       while (pairs[i][0].numKeys > 0) pairs[i][0].removeKey(pairs[i][0].numKeys);
       pairs[i][0].expression = RIGMARK + '\nthisComp.layer("' + pairs[i][1] + '").transform.position';
-      if (pairs[i][0].expressionError) { pairs[i][0].expression = ""; fail("AE_ERROR", "Rig expression failed: " + pairs[i][0].expressionError, "The camera's keys were already moved to the new nulls: ask the user to undo this step in After Effects, then animate the camera without a rig (camera_move)"); }
+      if (pairs[i][0].expressionError) { pairs[i][0].expression = ""; fail("AE_ERROR", "Rig expression failed: " + pairs[i][0].expressionError, "Animate the camera without a rig (camera_move)"); }
       info.controls.push({ name: pairs[i][1], layer_id: ctrl.id, drives: i === 0 ? "position" : "point_of_interest" });
     }
     info.note = "Animate the control layers (or use camera_move, which keys them for you). Renaming a control layer breaks the link.";
@@ -323,7 +329,7 @@ function setDepth(l: Layer, z: number): void {
 // A call that fails changes nothing.
 C.set_3d = function (a: Args["set_3d"]) {
   need(a, ["layer_id"]);
-  var l = getLayer(a.layer_id), t = has(a, "time") ? a.time : null, m = a.material, r = a.rotation, was = l.threeDLayer === true, any: boolean, only3d: boolean, k;
+  var l = getLayer(a.layer_id), t = has(a, "time") ? a.time : null, m = a.material, r = a.rotation, was = l.threeDLayer === true, any: boolean, only3d: boolean, k, res: Obj;
   if (l instanceof CameraLayer) fail("BAD_ARGS", "Use set_camera for camera layers");
   if (l instanceof LightLayer) fail("BAD_ARGS", "Use set_light for light layers");
   only3d = has(a, "z") || has(a, "orientation") || (!!r && (has(r, "x") || has(r, "y"))) || !!m;
@@ -349,7 +355,12 @@ C.set_3d = function (a: Args["set_3d"]) {
     if (a.three_d === false && was) l.threeDLayer = false;
   });
   k = xformInfo(l, t === null ? 0 : t);
-  return { layer: layerRef(l), three_d: l.threeDLayer === true, position: k.position, orientation: k.orientation, rotation: k.rotation };
+  res = { layer: layerRef(l), three_d: l.threeDLayer === true, position: k.position, orientation: k.orientation, rotation: k.rotation };
+  // the other fields the call set, read back
+  if (has(a, "anchor")) res.anchor = safeVal(tp(l, "ADBE Anchor Point"), t === null ? 0 : t);
+  if (has(a, "scale")) res.scale = safeVal(tp(l, "ADBE Scale"), t === null ? 0 : t);
+  if (m) res.material = m;
+  return res;
 };
 
 // A call that fails changes nothing.
@@ -403,5 +414,5 @@ C.set_3d_view = function (a: Args["set_3d_view"]) {
   cmd = app.findMenuCommandId(name);
   if (!cmd) fail("UNSUPPORTED", "This After Effects version has no menu command named " + name, a.view === "active_camera" ? "The menu item includes the active camera's name; add a camera layer first" : "");
   app.executeCommand(cmd);
-  return { view: a.view, menu_item: name, command_id: cmd };
+  return { view: a.view };
 };

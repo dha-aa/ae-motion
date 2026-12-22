@@ -6,7 +6,7 @@ C.split_layer = function (a: Args["split_layer"]) {
   var ls = pickLayers(a.layer_ids), comp = sameComp(ls), t = a.snap === false ? a.time : snapT(comp, a.time), out = [], i, d;
   assertUnlocked(ls);
   for (i = 0; i < ls.length; i++) {
-    if (!(t > ls[i].inPoint + EPS && t < ls[i].outPoint - EPS)) fail("BAD_ARGS", "Time " + t + " is not inside layer " + ls[i].id + " (" + ls[i].inPoint + " to " + ls[i].outPoint + ")", "Pass a time between the layer's in and out points");
+    if (!(t > inOf(ls[i]) + EPS && t < outOf(ls[i]) - EPS)) fail("BAD_ARGS", "Time " + t + " is not inside layer " + ls[i].id + " (" + inOf(ls[i]) + " to " + outOf(ls[i]) + ")", "Pass a time between the layer's in and out points");
   }
   for (i = 0; i < ls.length; i++) { d = splitAt(ls[i], t); out.push({ first: layerTiming(ls[i]), second: layerTiming(d as AVLayer) }); }
   return { time: t, splits: out };
@@ -21,7 +21,7 @@ C.scene_source = function (a: HostArgs["scene_source"]) {
   if (src.hasVideo !== true || safe(function () { return src.mainSource.isStill; }) === true) fail("BAD_ARGS", "Layer " + l.id + "'s footage has no moving picture", "Pass a layer of video footage");
   if (l.timeRemapEnabled === true) fail("UNSUPPORTED", "Layer " + l.id + " has time remapping on", "Turn time remapping off, or find the cuts on a copy without it");
   if (!(l.stretch > 0)) fail("UNSUPPORTED", "Layer " + l.id + " plays backwards (stretch " + l.stretch + ")", "Find the cuts on a forward copy");
-  return { path: path, start: l.startTime, stretch: l.stretch, in: l.inPoint, out: l.outPoint, frame_duration: l.containingComp.frameDuration };
+  return { path: path, start: l.startTime, stretch: l.stretch, in: inOf(l), out: outOf(l), frame_duration: l.containingComp.frameDuration };
 };
 
 // detect_scenes, second step: the cut times (comp seconds) the server found, as layer markers or a split per shot.
@@ -30,7 +30,7 @@ C.detect_scenes = function (a: HostArgs["detect_scenes"]) {
   var l = getLayer(a.layer_id), comp = l.containingComp, ts: number[] = [], i, t, m, cur: AVLayer, parts: AVLayer[] = [];
   for (i = 0; i < a.cuts.length; i++) {
     t = snapT(comp, a.cuts[i]);
-    if (t > l.inPoint + EPS && t < l.outPoint - EPS && (!ts.length || t > ts[ts.length - 1] + EPS)) ts.push(t);
+    if (t > inOf(l) + EPS && t < outOf(l) - EPS && (!ts.length || t > ts[ts.length - 1] + EPS)) ts.push(t);
   }
   if (a.action === "markers") {
     m = l.property("ADBE Marker");
@@ -60,18 +60,18 @@ C.sequence_layers = function (a: Args["sequence_layers"]) {
   if (ls.length < 2) fail("BAD_ARGS", "Need at least two layers");
   if (ov < 0) fail("BAD_ARGS", "overlap must be 0 or more");
   if (xf && !(ov > 0)) fail("BAD_ARGS", "audio_crossfade needs an overlap (the seconds the music cues share)");
-  if (xf) { for (i = 0; i < ls.length; i++) { needAudio(ls[i]); if (ls[i].outPoint - ls[i].inPoint < ov * (i === 0 || i === ls.length - 1 ? 1 : 2) - EPS) fail("BAD_ARGS", "Layer " + ls[i].id + " is shorter than its crossfades", "Use a shorter overlap"); } }
+  if (xf) { for (i = 0; i < ls.length; i++) { needAudio(ls[i]); if (outOf(ls[i]) - inOf(ls[i]) < ov * (i === 0 || i === ls.length - 1 ? 1 : 2) - EPS) fail("BAD_ARGS", "Layer " + ls[i].id + " is shorter than its crossfades", "Use a shorter overlap"); } }
   sameComp(ls);
   assertUnlocked(ls);
-  t = has(a, "start") ? a.start : ls[0].inPoint;
+  t = has(a, "start") ? a.start : inOf(ls[0]);
   for (i = 0; i < ls.length; i++) {
-    shiftLayer(ls[i], t - ls[i].inPoint);
-    t = ls[i].outPoint - ov;
+    shiftLayer(ls[i], t - inOf(ls[i]));
+    t = outOf(ls[i]) - ov;
     out.push(layerTiming(ls[i]));
   }
   res = { layers: out };
   // each overlap: the outgoing layer fades out while the next fades in (equal power)
-  if (xf) { for (i = 1; i < ls.length; i++) { audioFade(ls[i - 1] as AVLayer, ls[i].inPoint, ov, true); audioFade(ls[i] as AVLayer, ls[i].inPoint, ov, false); } res.crossfades = ls.length - 1; }
+  if (xf) { for (i = 1; i < ls.length; i++) { audioFade(ls[i - 1] as AVLayer, inOf(ls[i]), ov, true); audioFade(ls[i] as AVLayer, inOf(ls[i]), ov, false); } res.crossfades = ls.length - 1; }
   return res;
 };
 
@@ -85,7 +85,7 @@ C.delete_range = function (a: Args["delete_range"]) {
   if (!(e > s + EPS)) fail("BAD_ARGS", "end must be after start (times snap to whole frames)");
   for (i = 0; i < all.length; i++) { if (all[i].locked) res.skipped_locked.push(all[i].id); else targets.push(all[i]); }
   for (i = 0; i < targets.length; i++) {
-    l = targets[i]; li = l.inPoint; lo = l.outPoint;
+    l = targets[i]; li = inOf(l); lo = outOf(l);
     if (lo <= s + EPS) continue;
     if (li >= e - EPS) { if (ripple) { shiftLayer(l, -span); res.shifted.push(l.id); } continue; }
     if (li >= s - EPS && lo <= e + EPS) { res.deleted.push(l.id); l.remove(); continue; }
@@ -96,17 +96,24 @@ C.delete_range = function (a: Args["delete_range"]) {
       if (ripple) { shiftLayer(d, -span); res.shifted.push(d.id); }
       continue;
     }
-    if (li < s - EPS) { l.outPoint = s; res.trimmed.push(l.id); continue; }
+    if (li < s - EPS) { setOut(l, s); res.trimmed.push(l.id); continue; }
     setIn(l, e); res.trimmed.push(l.id);
     if (ripple) { shiftLayer(l, -span); res.shifted.push(l.id); }
   }
   if (ripple && a.move_markers) res.markers = rippleCompMarkers(comp, s, -span, e);
   if (ripple && a.shorten_comp) { comp.duration = Math.max(comp.frameDuration, comp.duration - span); res.comp_duration = comp.duration; }
-  return res;
+  return dropEmpty(res);
 };
 
 // Ripple insert, the counterpart of delete_range: open a gap of duration seconds at time at.
 // Layers starting at or after it move later, layers spanning it are split and their second part moves.
+// Leave out the lists with nothing in them (no layer deleted, split or skipped).
+function dropEmpty(res: Obj): Obj {
+  var k;
+  for (k in res) if (res[k] instanceof Array && !res[k].length) delete res[k];
+  return res;
+}
+
 C.insert_time = function (a: Args["insert_time"]) {
   need(a, ["comp_id", "at", "duration"]);
   var comp = getComp(a.comp_id), snap = a.snap !== false, t = snap ? snapT(comp, a.at) : a.at, d = snap ? snapT(comp, a.duration) : a.duration,
@@ -118,15 +125,15 @@ C.insert_time = function (a: Args["insert_time"]) {
   if (a.extend_comp !== false) { comp.duration = comp.duration + d; res.comp_duration = comp.duration; }
   for (i = 0; i < targets.length; i++) {
     l = targets[i];
-    if (l.outPoint <= t + EPS) continue;
-    if (l.inPoint >= t - EPS) { shiftLayer(l, d); res.shifted.push(l.id); continue; }
+    if (outOf(l) <= t + EPS) continue;
+    if (inOf(l) >= t - EPS) { shiftLayer(l, d); res.shifted.push(l.id); continue; }
     nd = splitAt(l, t);
     shiftLayer(nd, d);
     res.split.push({ first: l.id, second: nd.id });
     res.shifted.push(nd.id);
   }
   if (a.move_markers) res.markers = rippleCompMarkers(comp, t, d);
-  return res;
+  return dropEmpty(res);
 };
 
 // Shift a whole comp so [s, e] becomes [0, e - s]: layers and comp markers move by -s, markers left outside are removed.
@@ -136,8 +143,8 @@ C.trim_comp = function (a: Args["trim_comp"]) {
   if (a.to === "work_area") { s = c.workAreaStart; e = s + c.workAreaDuration; }
   else if (a.to === "layers") {
     if (!ls.length) fail("BAD_ARGS", "The comp has no layers", "Use to: work_area, or add layers first");
-    s = ls[0].inPoint; e = ls[0].outPoint;
-    for (i = 1; i < ls.length; i++) { s = Math.min(s, ls[i].inPoint); e = Math.max(e, ls[i].outPoint); }
+    s = inOf(ls[0]); e = outOf(ls[0]);
+    for (i = 1; i < ls.length; i++) { s = Math.min(s, inOf(ls[i])); e = Math.max(e, outOf(ls[i])); }
   } else fail("BAD_ARGS", "to must be work_area or layers");
   if (!(e - s > EPS)) fail("BAD_ARGS", "Nothing to trim to (empty range)", "Set a work area (set_comp work_area) or add layers first");
   // shifting needs unlocked layers; locks are put back afterwards
@@ -213,7 +220,9 @@ function markerInfo(prop: Prop, i: number): Obj {
 
 C.add_marker = function (a: Args["add_marker"]) {
   need(a, ["time"]);
-  var prop = markerProp(a), mv = new MarkerValue(has(a, "comment") ? a.comment : "");
+  var prop = markerProp(a), mv: MarkerValue;
+  if (has(a, "comp_id") && a.time > getComp(a.comp_id).duration + EPS) fail("BAD_ARGS", "The marker would be at " + a.time + " s, past the comp's end (" + getComp(a.comp_id).duration + " s)", "Pass an earlier time, or lengthen the comp first (set_comp duration)");
+  mv = new MarkerValue(has(a, "comment") ? a.comment! : "");
   if (has(a, "duration")) mv.duration = a.duration;
   if (has(a, "chapter")) mv.chapter = a.chapter;
   if (has(a, "url")) mv.url = a.url;
@@ -249,10 +258,10 @@ C.align_to_markers = function (a: Args["align_to_markers"]) {
   assertUnlocked(ls);
   for (i = 0; i < ls.length; i++) {
     mt = prop.keyTime(first + i);
-    shiftLayer(ls[i], mt - ls[i].inPoint);
+    shiftLayer(ls[i], mt - inOf(ls[i]));
     if (a.trim_to_next && first + i < prop.numKeys) {
       next = prop.keyTime(first + i + 1);
-      if (ls[i].outPoint > next + EPS) ls[i].outPoint = next;
+      if (outOf(ls[i]) > next + EPS) setOut(ls[i], next);
     }
     out.push(layerTiming(ls[i]));
   }

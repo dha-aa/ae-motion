@@ -93,7 +93,7 @@ function keyMove(p: Prop, part: MovePart, t0: number, t1: number, phase: string,
 
 // The last transform key of a layer (where its entrance has landed), or its in point when nothing is keyed.
 function lastTransformKey(l: AVLayer): number {
-  var names = ["ADBE Position", "ADBE Scale", "ADBE Rotate Z", "ADBE Opacity"], t = l.inPoint, i: number, p;
+  var names = ["ADBE Position", "ADBE Scale", "ADBE Rotate Z", "ADBE Opacity"], t = inOf(l), i: number, p;
   for (i = 0; i < names.length; i++) { p = safe(function () { return tp(l, names[i]); }); if (p && p.numKeys) t = Math.max(t, p.keyTime(p.numKeys)); }
   return t;
 }
@@ -108,6 +108,11 @@ function keyContinuous(p: Prop, t0: number, t1: number, target: (v: any) => any,
   i0 = p.nearestKeyIndex(t0); i1 = p.nearestKeyIndex(t1);
   if (curve === "linear") { p.setInterpolationTypeAtKey(i0, p.keyInInterpolationType(i0), lin); p.setInterpolationTypeAtKey(i1, lin, p.keyOutInterpolationType(i1)); }
   else { keySide(p, i0, "out", 45); keySide(p, i1, "in", 45); }
+}
+
+// Nothing after the comp's end shows, and a layer made there is broken (its out point falls before its in point).
+function needInside(c: CompItem, t: number, what: string): void {
+  if (t >= c.duration - EPS) fail("BAD_ARGS", "The " + what + " would start at " + t + " s, past the comp's end (" + c.duration + " s)", "Pass an earlier time, or lengthen the comp first (set_comp duration)");
 }
 
 C.animate = function (a: Args["animate"]) {
@@ -125,19 +130,23 @@ C.animate = function (a: Args["animate"]) {
   // check every property before changing anything: another expression on it would fight the keys
   for (i = 0; i < order.length; i++) {
     l = order[i];
-    if (!l.property("ADBE Transform Group")) fail("BAD_ARGS", "Layer " + l.id + " has no transform", "For cameras use camera_move; for lights set_light");
+    if (l instanceof CameraLayer || l instanceof LightLayer || !l.property("ADBE Transform Group")) fail("BAD_ARGS", "Layer " + l.id + " (" + l.name + ") has no scale or opacity to animate", "For cameras use camera_move; for lights set_light");
     plan = movePlan(l, move, a.direction || (move === "drop" ? "down" : "up"), has(a, "distance") ? a.distance : (move === "drop" ? c.height * 0.25 : c.height * 0.08));
     for (j = 0; j < plan.length; j++) {
       p = moveProp(l, plan[j][0], plan[j][1]);
       if (springList(p) === null) fail("BAD_ARGS", "Layer " + l.id + ": " + p.name + " has an expression", "Clear it with set_expression and an empty expression");
     }
-    t0 = has(a, "time") ? a.time : (phase === "in" ? l.inPoint : l.outPoint - dur);
+    t0 = has(a, "time") ? a.time : (phase === "in" ? inOf(l) : outOf(l) - dur);
     t0 = snapT(c, t0 + i * (a.stagger || 0));
     if (t0 < 0) fail("BAD_ARGS", "The move would start before 0 s", "Pass a later time or a shorter duration");
+    needInside(c, t0, "move");
     list.push({ l: l, plan: plan, t0: t0 });
   }
   for (i = 0; i < list.length; i++) {
-    for (j = 0; j < list[i].plan.length; j++) keyMove(moveProp(list[i].l, list[i].plan[j][0], list[i].plan[j][1]), list[i].plan[j], list[i].t0, snapT(c, list[i].t0 + dur), phase, curve);
+    for (j = 0; j < list[i].plan.length; j++) {
+      p = moveProp(list[i].l, list[i].plan[j][0], list[i].plan[j][1]); keepProp(p);
+      keyMove(p, list[i].plan[j], list[i].t0, snapT(c, list[i].t0 + dur), phase, curve);
+    }
     out.push({ id: list[i].l.id, start: list[i].t0, end: snapT(c, list[i].t0 + dur) });
   }
   return { move: move, phase: phase, style: curve, layers: out };
@@ -155,7 +164,7 @@ function animateContinuous(a: Args["animate"], ls: AVLayer[], c: CompItem): Obj 
   for (i = 0; i < order.length; i++) {
     l = order[i];
     t0 = snapT(c, (has(a, "time") ? a.time : lastTransformKey(l)) + i * (a.stagger || 0));
-    t1 = snapT(c, has(a, "duration") ? t0 + a.duration : l.outPoint - fd);
+    t1 = snapT(c, has(a, "duration") ? t0 + a.duration : outOf(l) - fd);
     if (t1 - t0 < 0.25) fail("BAD_ARGS", "Layer " + l.id + ": less than 0.25 s left for the " + a.move + " (from " + t0 + " s)", "Pass time and duration");
     if (a.move === "push") {
       p = tp(l, "ADBE Scale");
@@ -211,7 +220,7 @@ function unitCount(txt: string, by: string): number {
 C.text_reveal = function (a: Args["text_reveal"]) {
   need(a, ["layer_id"]);
   var l = getLayer(a.layer_id), c = l.containingComp, style = a.style || "rise", by = a.by || "chars", phase = a.phase || "in",
-    curve = a.ease || (style === "pop" ? "spring" : (phase === "in" ? "snappy" : "accelerate")), d, st, t0, n, an, props, sel: any, dist, r, m, pad, ms, amount, end;
+    curve = a.ease || (style === "pop" ? "spring" : (phase === "in" ? "snappy" : "accelerate")), d, st, t0, n, an: any, props, sel: any, dist, r, m, pad, ms, amount, end;
   if (!(l instanceof TextLayer)) fail("BAD_ARGS", "Layer " + l.id + " is not a text layer", "text_reveal works on text layers; animate moves any layer");
   if (!REVEAL_BASED[by]) fail("BAD_ARGS", "by must be chars, words or lines");
   if (!REVEAL_CURVES[curve]) fail("BAD_ARGS", "ease must be snappy, smooth, spring, bounce or linear");
@@ -220,10 +229,12 @@ C.text_reveal = function (a: Args["text_reveal"]) {
   d = style === "typewriter" ? 0 : (has(a, "duration") ? a.duration : 0.5);
   st = has(a, "stagger") ? a.stagger : (style === "typewriter" ? 0.05 : { chars: 0.03, words: 0.08, lines: 0.15 }[by]);
   n = unitCount(l.property("ADBE Text Properties").property("ADBE Text Document").value.text, by);
-  t0 = has(a, "time") ? a.time : (phase === "in" ? l.inPoint : l.outPoint - d - Math.max(0, n - 1) * st);
+  t0 = has(a, "time") ? a.time : (phase === "in" ? inOf(l) : outOf(l) - d - Math.max(0, n - 1) * st);
   if (t0 < 0) fail("BAD_ARGS", "The reveal would start before 0 s", "Pass a later time, or a shorter duration or stagger");
+  needInside(c, t0, "reveal");
   dist = has(a, "distance") ? a.distance : Math.round(c.height * 0.05);
   an = l.property("ADBE Text Properties").property("ADBE Text Animators").addProperty("ADBE Text Animator");
+  onFail(function () { an.remove(); });
   an.name = "Reveal (" + style + ")";
   props = an.property("ADBE Text Animator Properties");
   props.addProperty("ADBE Text Opacity").setValue(0);
@@ -234,7 +245,7 @@ C.text_reveal = function (a: Args["text_reveal"]) {
   safe(function () { sel.property("ADBE Text Range Type2").setValue(REVEAL_BASED[by]); });
   amount = sel.property("ADBE Text Expressible Amount");
   amount.expression = revealExpr(Math.round(t0 * 1e4) / 1e4, d, st, phase === "out", REVEAL_ORDERS[a.order || "forward"], curve, n);
-  if (amount.expressionError) fail("AE_ERROR", "After Effects rejected the reveal expression: " + amount.expressionError, "The text now has an unfinished animator: ask the user to undo this step in After Effects, then use animate on the whole layer");
+  if (amount.expressionError) fail("AE_ERROR", "After Effects rejected the reveal expression: " + amount.expressionError, "Use animate on the whole layer instead");
   end = t0 + d + Math.max(0, n - 1) * st;
   // a mask along the text's baseline (rise) or cap line (drop) so letters slide out from behind a line
   if (a.mask && (style === "rise" || style === "drop")) {
@@ -260,8 +271,9 @@ C.transition = function (a: Args["transition"]) {
   if (" wipe bars iris ".indexOf(" " + type + " ") === -1) fail("BAD_ARGS", "type must be wipe, bars or iris");
   if (" left right up down ".indexOf(" " + dir + " ") === -1) fail("BAD_ARGS", "direction must be left, right, up or down");
   if (ts < 0) fail("BAD_ARGS", "The transition would start before 0 s", "Use a later time or a shorter duration");
-  l = c.layers.addShape(); l.name = "Transition (" + type + ")";
-  setIn(l, ts); l.outPoint = Math.min(c.duration, te + c.frameDuration);
+  needInside(c, a.time, "transition");
+  l = c.layers.addShape(); l.name = "Transition (" + type + ")"; dropOnFail(l);
+  setIn(l, ts); setOut(l, Math.min(c.duration, te + c.frameDuration));
   if (type === "iris") {
     cx = a.center ? a.center[0] - W / 2 : 0; cy = a.center ? a.center[1] - H / 2 : 0;
     // radius that covers the farthest corner from the centre
@@ -453,7 +465,7 @@ function worldMatrix(l: Layer, t: number): number[] {
 // camera when there is none). One-node cameras look along their orientation.
 function viewAt(c: CompItem, t: number): CamView {
   var cam: CameraLayer | null = null, i, l, P, f, m, z;
-  for (i = 1; i <= c.numLayers; i++) { l = c.layer(i); if (l instanceof CameraLayer && l.enabled && l.inPoint <= t && l.outPoint > t) { cam = l; break; } }
+  for (i = 1; i <= c.numLayers; i++) { l = c.layer(i); if (l instanceof CameraLayer && l.enabled && inOf(l) <= t && outOf(l) > t) { cam = l; break; } }
   if (!cam) { z = c.width * 50 / 36; return { P: [c.width / 2, c.height / 2, -z], f: [0, 0, 1], r: [1, 0, 0], d: [0, 1, 0], zoom: z }; }
   P = v3(copyArr(tp(cam, "ADBE Position").valueAtTime(t, false)));
   if (cam.autoOrient === AutoOrientType.CAMERA_OR_POINT_OF_INTEREST) f = vnorm(vsub(v3(copyArr(tp(cam, "ADBE Anchor Point").valueAtTime(t, false))), P));
@@ -535,7 +547,7 @@ function sceneChecks(c: CompItem, issue: (o: Obj) => void): void {
   for (i = 1; i <= c.numLayers; i++) {
     l = c.layer(i) as AVLayer; kind = layerKind(l);
     if (sceneLayer(l, kind)) {
-      L = { l: l, kind: kind, t: 0, id: l.id, name: l.name, index: i, i0: l.inPoint, o0: l.outPoint };
+      L = { l: l, kind: kind, t: 0, id: l.id, name: l.name, index: i, i0: inOf(l), o0: outOf(l) };
       L.t = Math.round(Math.max(0, Math.min(c.duration - c.frameDuration, (L.i0 + L.o0) / 2)) / c.frameDuration) * c.frameDuration;
       ls.push(L);
     }
@@ -685,9 +697,9 @@ function blendIssues(c: CompItem, issue: (o: Obj) => void): void {
     under = false;
     for (j = i + 1; j <= c.numLayers && !under; j++) {
       u = c.layer(j) as AVLayer;
-      if (u.enabled && !(u instanceof CameraLayer) && !(u instanceof LightLayer) && u.inPoint < l.outPoint && u.outPoint > l.inPoint) under = true;
+      if (u.enabled && !(u instanceof CameraLayer) && !(u instanceof LightLayer) && inOf(u) < outOf(l) && outOf(u) > inOf(l)) under = true;
     }
-    if (!under) issue({ type: "no_background", severity: "warn", layer_id: l.id, layer: l.name, t: l.inPoint, msg: "Nothing under this light-adding blend, so its black shows as black: add a background layer (the comp's background colour does not count)" });
+    if (!under) issue({ type: "no_background", severity: "warn", layer_id: l.id, layer: l.name, t: inOf(l), msg: "Nothing under this light-adding blend, so its black shows as black: add a background layer (the comp's background colour does not count)" });
   }
 }
 
@@ -727,8 +739,8 @@ C.review_text = function (a: HostArgs["review_text"]) {
       if (n) { units[l.id] = n; hasUnits = true; }
     }
     if (!l.enabled || safe(function () { return l.guideLayer; })) continue;
-    try { doc = l.property("ADBE Text Properties").property("ADBE Text Document").valueAtTime(l.inPoint, false); size = doc.fontSize; } catch (e) { doc = null; size = 0; }
-    try { sc = tp(l, "ADBE Scale").valueAtTime(l.outPoint - fd, false); } catch (e2) { sc = null; }
+    try { doc = l.property("ADBE Text Properties").property("ADBE Text Document").valueAtTime(inOf(l), false); size = doc.fontSize; } catch (e) { doc = null; size = 0; }
+    try { sc = tp(l, "ADBE Scale").valueAtTime(outOf(l) - fd, false); } catch (e2) { sc = null; }
     if (size && sc && size * Math.abs(sc[1]) / 100 < minText) {
       issues.push({ type: "small_text", severity: "warn", layer_id: l.id, layer: l.name, size: Math.round(size * Math.abs(sc[1]) / 100), msg: "Text under " + minText + " px is hard to read on a phone" });
     }
@@ -756,31 +768,31 @@ C.review_motion = function (a: HostArgs["review_motion"]) {
     l = c.layer(i) as AVLayer; kind = layerKind(l);
     if (!l.enabled || kind === "light" || /^Audio Amplitude/.test(l.name)) continue;
     if (safe(function () { return l.guideLayer; }) || safe(function () { return l.hasAudio && !l.hasVideo; })) continue;
-    if (l.inPoint > fd / 2) events.push(l.inPoint);
-    if (l.outPoint < c.duration - fd / 2) events.push(l.outPoint);
+    if (inOf(l) > fd / 2) events.push(inOf(l));
+    if (outOf(l) < c.duration - fd / 2) events.push(outOf(l));
     live = { on: false };
     segs = motionSegments(l, [], live, l, units);
-    if (live.on || kind === "precomp" || (kind === "footage" && !safe(function () { return l.source.mainSource.isStill; }))) spans.push([l.inPoint, l.outPoint]);
+    if (live.on || kind === "precomp" || (kind === "footage" && !safe(function () { return l.source.mainSource.isStill; }))) spans.push([inOf(l), outOf(l)]);
     first = null;
     for (j = 0; j < segs.length; j++) {
       s = segs[j];
-      spans.push([Math.max(s.t0, l.inPoint), Math.min(s.t1, l.outPoint)]);
+      spans.push([Math.max(s.t0, inOf(l)), Math.min(s.t1, outOf(l))]);
       if (first === null || s.t0 < first) first = s.t0;
       starts2.push({ t: s.t0, layer_id: l.id });
       if (s.linear && !s.sampled && !s.spring && !lin[l.id + s.p.name] && !slowDrift(s, c)) {
         lin[l.id + s.p.name] = true;
         issue({ type: "linear", severity: "warn", layer_id: l.id, layer: l.name, property: s.p.name, t: s.t0, msg: "Linear keys: ease them (style snappy / smooth) or use animate" });
       }
-      if (s.t1 > l.outPoint + fd / 2 && s.t0 < l.outPoint) issue({ type: "cut_off", severity: "warn", layer_id: l.id, layer: l.name, property: s.p.name, t: l.outPoint, msg: "The layer ends before this move finishes" });
+      if (s.t1 > outOf(l) + fd / 2 && s.t0 < outOf(l)) issue({ type: "cut_off", severity: "warn", layer_id: l.id, layer: l.name, property: s.p.name, t: outOf(l), msg: "The layer ends before this move finishes" });
       if (!s.reveal && s.t1 - s.t0 < 0.1 && s.p.matchName === "ADBE Position" && dist(s.p.keyValue(s.k), s.p.keyValue(s.k + 1)) > Math.min(c.width, c.height) * 0.1) {
         issue({ type: "jump", severity: "info", layer_id: l.id, layer: l.name, t: s.t0, msg: "Moves far in under 0.1 s: reads as a jump" });
       }
     }
     if (first !== null) { fs = String(Math.round(first / fd)); (starts[fs] = starts[fs] || []).push(l.id); }
-    if (l.inPoint > fd / 2 && kind !== "adjustment" && kind !== "null" && kind !== "camera") {
+    if (inOf(l) > fd / 2 && kind !== "adjustment" && kind !== "null" && kind !== "camera") {
       near = false;
-      for (j = 0; j < segs.length; j++) if (segs[j].t0 <= l.inPoint + 0.25 && segs[j].t1 >= l.inPoint - fd) near = true;
-      if (!near) issue({ type: "pops_on", severity: "info", layer_id: l.id, layer: l.name, t: l.inPoint, msg: "Appears with no entrance (fine for a hard cut; otherwise animate it in)" });
+      for (j = 0; j < segs.length; j++) if (segs[j].t0 <= inOf(l) + 0.25 && segs[j].t1 >= inOf(l) - fd) near = true;
+      if (!near) issue({ type: "pops_on", severity: "info", layer_id: l.id, layer: l.name, t: inOf(l), msg: "Appears with no entrance (fine for a hard cut; otherwise animate it in)" });
     }
   }
   for (fs in starts) {

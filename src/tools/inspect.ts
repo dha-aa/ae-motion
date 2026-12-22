@@ -38,7 +38,7 @@ export function registerInspectTools(r: ToolRegistry): void {
 
   r.bridged(
     "get_layer",
-    "Get a layer (or several: layer_ids): transform values, text, effects, expressions, marker count, masks, track matte, bounds (content: its layer-space box; comp: its place in the comp, null for 3D). Values at `time` (default 0).",
+    "Get a layer (or several: layer_ids): transform values, text, effects, expressions, marker count, masks, track matte, bounds (content: its layer-space box; comp: its place in the comp, null for 3D). What it has none of is left out. Values at `time` (default 0).",
     { layer_id: id("Layer").optional(), layer_ids: z.array(z.number().int()).min(1).optional().describe("Several layers at once (instead of layer_id)"), time: z.number().min(0).optional().describe("Read values at this time (s, default 0)") },
     { ...ro, tooLargeHint: "Pass fewer layer_ids" },
   );

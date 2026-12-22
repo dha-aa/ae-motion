@@ -24,7 +24,7 @@ interface PropertyBase { property(nameOrIndex: string | number): any }
 interface HostArgs {
   /** max_edge: the long side the returned image needs, in px (the render may be coarser than full resolution). */
   preview_frame: { comp_id: number; time: number; output_path: string; max_edge?: number };
-  prepare_render: { comp_id: number; software?: boolean };
+  prepare_render: { comp_id: number; software?: boolean; om_template?: string; rs_template?: string };
   /** review_motion's TextDocument reads (small text, old reveals' lengths), run by the server before it in a call of its own. */
   review_text: { comp_id: number; min_text?: number };
   /** reveal_units: review_text's text lengths by layer id, for reveals from before 2.8.2 (no unit count of their own). */

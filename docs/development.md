@@ -92,6 +92,7 @@ A tool has two halves with the same name: a schema on the server and a command i
    - Synchronous, documented UXP API only ([Host rules](#host-rules)). Validate before you change anything.
    - Raise errors with `fail(code, message, hint)`; give a hint that tells the model what to do next.
    - Return plain JSON (copy After Effects arrays with `copyArr`).
+   - A call that fails must change nothing. Check the arguments first; for what only After Effects can refuse, change through `put` / `putOr`, call `keepProp` before touching a property, and `dropOnFail` / `onFail` after creating something (`host/core/rollback.ts`). Add the failing call to `test/mock-rollback.test.ts`.
    - If the command changes nothing undoable, add it to `READONLY` in `host/dispatch.ts`.
    - A new host file must be added to `MODULES` in `scripts/build-host.ts`. Top-level names must be unique across `host/`; the build fails on a duplicate.
 
@@ -141,6 +142,7 @@ Use semantic versioning: a breaking change (a removed or renamed tool or argumen
 | `mock-camera.test.ts` | Camera maths, moves, rigs, shake, look-at, 3D layers, lights, linking and 3D views against a fake DOM; effect dropdowns and parameter errors |
 | `mock-shapes.test.ts` | Path values from shape specs, the ellipse vertex order, get_keyframes round trips, comp motion blur |
 | `mock-design.test.ts` | Bounds and alignment maths (rotation, scale, parents, animated and separated position), anchor points, layer switches, solids, precompose leave-attributes, layer style and shape validation |
+| `mock-rollback.test.ts` | A failing call of each kind leaves the whole fake project as it was; options that would do nothing are refused; reversed layers; presets go on the named layer; times past the comp's end |
 | `mock-keyframes.test.ts` | `edit_keyframes`, `copy_animation`, `stagger` fidelity, separate dimensions, auto-orient; the fake property models the ease-switches-to-bezier and roving re-time behaviors |
 | `mock-audio.test.ts` | The audio tools (`beat_markers`, `audio_react`, `find_sound_cues`, `add_sfx`, the `volume` alias) against a fake Convert Audio to Keyframes fed by synthesized drum tracks with known beat times: beats within one frame at 80-174 BPM, loud/quiet passages, silence, tempo, muting and work-area restore, marker replacement, the expression |
 | `mock-motion.test.ts` | The motion tools (`animate`, `text_reveal`, `transition`, `review_motion`) against a fake DOM whose properties evaluate the expressions the tools write: springs overshoot once and land exactly, bounces never pass rest, reveal units stagger in order and finish at the reported end, transition bars all cover at the cut, the iris covers the corners, and every review rule |
