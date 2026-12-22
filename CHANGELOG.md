@@ -2,6 +2,11 @@
 
 All notable changes. Versions follow [semantic versioning](https://semver.org); each release is a git tag `vX.Y.Z`, which is what the update check looks for.
 
+## Unreleased
+
+### Fixed
+- Install and update commands now run from symlinked checkout paths. The installer validates the staged panel and preserves the previous installation if replacement fails.
+
 ## 2.28.4 — 2026-12-23
 
 ### Changed

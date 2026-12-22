@@ -1,6 +1,8 @@
 // scripts/install-panel.ts with a throwaway HOME and a fake ZXPSignCmd: the panel installed signed, the fallback to an
 // unsigned copy when any signing step fails, install.json next to the bridge file (never in the signed panel folder),
 // the pinned-hash download and its cache. No network: the download is faked too.
+import { spawnSync } from "node:child_process";
+import { mock } from "node:test";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
@@ -17,6 +19,7 @@ const src = path.join(tmp, "repo", "panel");
 fs.mkdirSync(path.join(src, "CSXS"), { recursive: true });
 fs.mkdirSync(path.join(src, "host"));
 fs.writeFileSync(path.join(src, "CSXS", "manifest.xml"), "<ExtensionManifest/>");
+fs.writeFileSync(path.join(src, "index.html"), "<html/>");
 fs.writeFileSync(path.join(src, "main.js"), "// panel");
 fs.writeFileSync(path.join(src, "host", "host.jsx"), "// built host");
 const dest = path.join(tmp, "extensions", "com.aemotion.mcp");
@@ -56,9 +59,9 @@ await t("installs the panel signed, verifies it in place and keeps no certificat
   const deps = fakeDeps();
   const r = await installPanel(src, dest, path.join(tmp, "repo"), env(), deps);
   eq(r, { signed: true }, "result");
-  eq(files(dest), ["CSXS/manifest.xml", "META-INF/signatures.xml", "host/host.jsx", "main.js", "mimetype"], "installed files");
+  eq(files(dest), ["CSXS/manifest.xml", "META-INF/signatures.xml", "host/host.jsx", "index.html", "main.js", "mimetype"], "installed files");
   eq(deps.calls.map((c) => c[1]), ["-selfSignedCert", "-sign", "-verify"], "signer steps");
-  eq(deps.calls[2][2], dest, "verified where installed");
+  eq(path.dirname(path.dirname(deps.calls[2][2])), path.dirname(dest), "verified on the destination filesystem");
   const pw = deps.calls[0][6];
   eq([deps.calls[1][5], pw.length >= 32], [pw, true], "random password, same for cert and sign");
   if (deps.logs.join("\n").includes(pw)) throw new Error("password logged");
@@ -77,7 +80,7 @@ for (const step of ["-selfSignedCert", "-sign", "-verify"]) {
     const deps = fakeDeps(step);
     const r = await installPanel(src, dest, path.join(tmp, "repo"), env(), deps);
     eq(r, { signed: false, reason: `${step} failed: bad things` }, "result (first line of the tool's error)");
-    eq(files(dest), ["CSXS/manifest.xml", "host/host.jsx", "main.js"], "unsigned copy, nothing half-signed left");
+    eq(files(dest), ["CSXS/manifest.xml", "host/host.jsx", "index.html", "main.js"], "unsigned copy, nothing half-signed left");
     if (!/unsigned[\s\S]*PlayerDebugMode/.test(deps.logs[0])) throw new Error(deps.logs[0]);
   });
 }
@@ -86,7 +89,7 @@ await t("AE_MCP_SIGN_PANEL=0 copies unsigned without running the signer", async 
   const deps = fakeDeps();
   const r = await installPanel(src, dest, path.join(tmp, "repo"), env({ AE_MCP_SIGN_PANEL: "0" }), deps);
   eq([r, deps.calls.length], [{ signed: false, reason: "AE_MCP_SIGN_PANEL=0" }, 0], "skipped");
-  eq(files(dest), ["CSXS/manifest.xml", "host/host.jsx", "main.js"], "unsigned copy");
+  eq(files(dest), ["CSXS/manifest.xml", "host/host.jsx", "index.html", "main.js"], "unsigned copy");
 });
 
 await t("a missing AE_MCP_ZXPSIGNCMD falls back to unsigned", async () => {
@@ -123,6 +126,66 @@ await t("no ZXPSignCmd for this platform falls back to unsigned", async () => {
   eq([r.signed, deps.calls.length], [false, 0], "unsigned, signer never run");
   if (!/no ZXPSignCmd for/.test(r.reason ?? "")) throw new Error(String(r.reason));
 });
+
+await t("physical and linked CLI paths install a complete panel and reject an incomplete build", () => {
+  const repo = path.dirname(src);
+  const scripts = path.join(repo, "scripts");
+  fs.mkdirSync(scripts);
+  for (const file of ["install-panel.ts", "is-main.ts"]) {
+    fs.copyFileSync(new URL("../scripts/" + file, import.meta.url), path.join(scripts, file));
+  }
+  const link = path.join(tmp, "linked checkout");
+  fs.symlinkSync(repo, link, "junction");
+  for (const checkout of [repo, link]) {
+    const target = fs.mkdtempSync(path.join(tmp, "cli-"));
+    const run = () => spawnSync(process.execPath, [path.join(checkout, "scripts", "install-panel.ts"), target], {
+      env: { ...process.env, ...env({ AE_MCP_SIGN_PANEL: "0" }) }, encoding: "utf8",
+    });
+    const ok = run();
+    eq(ok.status, 0, ok.stderr);
+    eq(files(target), files(src), "installed payload");
+    fs.truncateSync(path.join(src, "main.js"));
+    const failed = run();
+    eq(failed.status, 1, failed.stderr);
+    eq(fs.readFileSync(path.join(target, "main.js"), "utf8"), "// panel", "prior installation preserved");
+    fs.writeFileSync(path.join(src, "main.js"), "// panel");
+  }
+});
+
+for (const failure of ["truncated extraction", "promotion", "metadata replacement"]) {
+  await t(failure + " preserves the previous panel and installation record", async () => {
+    const root = fs.mkdtempSync(path.join(tmp, "rollback-"));
+    const installed = path.join(root, "panel"), record = path.join(root, "install.json");
+    fs.cpSync(src, installed, { recursive: true });
+    fs.writeFileSync(path.join(installed, "main.js"), "old panel");
+    fs.writeFileSync(record, "old record");
+    const deps = fakeDeps();
+    const extract = deps.extract;
+    deps.extract = (zxp, to) => {
+      extract(zxp, to);
+      if (failure === "truncated extraction") fs.unlinkSync(path.join(to, "index.html"));
+    };
+    const rename = fs.renameSync;
+    const spy = mock.method(fs, "renameSync", (from: string, to: string) => {
+      if (failure === "promotion" && path.basename(from) === "candidate" && to === installed) throw new Error(failure);
+      if (failure === "metadata replacement" && to === record) throw new Error(failure);
+      rename(from, to);
+    });
+    let message = "";
+    try { await installPanel(src, installed, tmp, env({ AE_MCP_BRIDGE_FILE: path.join(root, "bridge.json") }), deps); }
+    catch (e) { message = errText(e); }
+    finally { spy.mock.restore(); }
+    if (failure === "truncated extraction") eq(message.endsWith(path.join("candidate", "index.html")), true, message);
+    else eq(message, failure, "failure surfaced");
+    eq(files(installed), files(src), "all previous files survive");
+    for (const file of files(src)) {
+      const expected = file === "main.js" ? "old panel" : fs.readFileSync(path.join(src, file), "utf8");
+      eq(fs.readFileSync(path.join(installed, file), "utf8"), expected, file);
+    }
+    eq(fs.readFileSync(record, "utf8"), "old record", "previous record");
+    eq(fs.readdirSync(root).sort(), ["install.json", "panel"], "staging cleaned up");
+  });
+}
 
 fs.rmSync(tmp, { recursive: true, force: true });
 let failed = 0;

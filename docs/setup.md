@@ -29,7 +29,7 @@ Installing with an agent ([INSTALL.md](../INSTALL.md)) checks all of these and, 
 
 ## What the installer does
 
-`node scripts/update.ts` checks out the newest release (the panel's Update button installs releases too, so it never moves you back from unreleased `main`) and runs the installer for your OS: `scripts/install.sh` on macOS, `scripts/install.ps1` on Windows. Run the installer directly to install whatever is checked out.
+`node scripts/update.ts` checks out the newest release (the panel's Update button installs releases too, so it never moves you back from unreleased `main`) and runs the installer for your OS: `scripts/install.sh` on macOS, `scripts/install.ps1` on Windows. Run the installer directly to install whatever is checked out. It stages and checks the manifest, panel page, panel JavaScript and built host script before replacing the existing panel. If replacement fails, it restores the previous panel or reports where its backup was retained.
 
 The installer:
 
