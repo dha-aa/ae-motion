@@ -226,6 +226,10 @@ t("effects and moves: nothing half set, no key left on the first layer", () => {
   ok(w.call("apply_effect", { layer_id: a.id, match_name: "ADBE Fill" }));
   clean(w, "edit_effect", { layer_id: a.id, effect_index: 1, action: "set", params: { Color: [0, 1, 0], Opacity: 50 } }, "BAD_ARGS", /0 to 1/);
   clean(w, "animate", { layer_ids: [a.id, cam.id], move: "pop" }, "BAD_ARGS", /camera_move/);
+  // the Beta names itself in its errors: the same hint
+  w.tp(b, "ADBE Scale").setValue = () => { throw new Error("After Effects (Beta) error: Can not “set value” with this property, because the property or a parent property is hidden."); };
+  clean(w, "set_property", { layer_id: b.id, path: "scale", value: [5, 5, 5] }, "AE_ERROR", /Another setting hides it/);
+  delete w.tp(b, "ADBE Scale").setValue;
   w.tp(b, "ADBE Opacity").hidden = true; clean(w, "animate", { layer_ids: [a.id, b.id], move: "pop" }, "AE_ERROR");
   clean(w, "animate", { layer_ids: [a.id], move: "pop", time: 30 }, "BAD_ARGS", /past the comp's end \(10 s\)/);
   clean(w, "transition", { comp_id: c.id, time: 30 }, "BAD_ARGS", /past the comp's end/);
