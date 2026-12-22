@@ -2,6 +2,12 @@
 
 All notable changes. Versions follow [semantic versioning](https://semver.org); each release is a git tag `vX.Y.Z`, which is what the update check looks for.
 
+## Unreleased
+
+### Fixed
+- `get_project` works on bigger projects without a `limit`. From about 26 comps of 10 layers, or 200 footage files, its reply passed the 25,000-character limit and came back as an error, on the first call every client makes. It now leaves out the layers first (`layers_listed: false`), then returns the items that fit, with `next_offset` for the rest.
+- `get_comp` with a large `limit` returns the layers that fit and `next_offset`, instead of an error.
+
 ## 2.28.2 — 2026-12-19
 
 ### Changed
