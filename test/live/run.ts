@@ -162,6 +162,18 @@ check("a spring overshoots and lands exactly on the next key", async () => {
   expectNear(await at(0), 0, "starts at 0", 1e-3);
 });
 
+check("get_project and get_comp return what fits in one reply, with next_offset for the rest", async () => {
+  // 300 null layers with long names: more than one reply holds
+  const name = "A layer with a long descriptive name, as people give them in big projects, number";
+  const first = (await call("add_layer", { comp_id: comp, kind: "null", options: { name } })).id;
+  for (let left = 299; left > 0; left -= 50) await call("duplicate_layer", { layer_id: first, count: Math.min(50, left) });
+  const page = await call("get_comp", { comp_id: comp, limit: 500 });
+  const rest = await call("get_comp", { comp_id: comp, limit: 500, offset: page.next_offset });
+  expect(page.next_offset === page.layers.length && page.layers.length + rest.layers.length === 300, "two pages hold all 300 layers", [page.next_offset, page.layers.length, rest.layers.length]);
+  const p = await call("get_project");
+  expect(p.layers_listed === false && p.items.some((x: Json) => x.id === comp), "get_project lists the comp without its layers", p.layers_listed);
+});
+
 check("get_keyframes gives an unanimated value before its expression", async () => {
   const l = await solid("L");
   await call("set_expression", { layer_id: l, path: "rotation", expression: "45" });

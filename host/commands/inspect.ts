@@ -3,10 +3,15 @@
 // Project items in panel order. On big projects, name / type narrow the list and limit / offset page it (the same
 // fields as get_comp: matched and next_offset only when not everything was returned). The comps on the page include
 // their layers (as in get_comp's list) unless the page holds too many, so a model can go straight from here to the
-// layer it needs (get_project, get_comp, get_layer was the usual start: two turns more).
+// layer it needs (get_project, get_comp, get_layer was the usual start: two turns more). A page too big for one reply
+// (26 comps of 10 layers) first leaves out the layers, then ends early: it is the first call every client makes, and
+// an error there cost a turn.
 var PROJECT_LAYERS_MAX = 300;
+// What one get_project or get_comp reply holds, in characters: under the server's 25,000 limit, with room for the
+// counts here and the update and guide notes the server adds.
+var LIST_ROOM = 23500;
 C.get_project = function (a?: Args["get_project"]) {
-  var p = app.project, page: _ItemClasses[] = [], items: Obj[] = [], i, j, it, ai = p.activeItem, o: Obj, n = 0, q, lim, off, total = 0, withLayers;
+  var p = app.project, page: _ItemClasses[] = [], items: Obj[] = [], i, j, it, ai = p.activeItem, o: Obj, info: Obj, n = 0, q, lim, off, total = 0, withLayers, room, lists: Obj[][] = [];
   a = a || {};
   q = a.name ? String(a.name).toLowerCase() : ""; lim = a.limit || 200; off = a.offset || 0;
   for (i = 1; i <= p.numItems; i++) {
@@ -17,16 +22,27 @@ C.get_project = function (a?: Args["get_project"]) {
     page.push(it);
     if (it instanceof CompItem) total += it.numLayers;
   }
-  withLayers = total <= PROJECT_LAYERS_MAX;
-  for (i = 0; i < page.length; i++) {
-    it = page[i]; o = itemInfo(it);
-    if (withLayers && it instanceof CompItem) { o.layers = []; for (j = 1; j <= it.numLayers; j++) o.layers.push(layerBrief(it.layer(j) as AVLayer, it)); }
-    items.push(o);
-  }
   o = {
     ae_version: app.version, project_path: p.file ? p.file.fsName : null, active_comp_id: (ai instanceof CompItem) ? ai.id : null,
-    num_items: p.numItems, items: items, layers_listed: withLayers
+    num_items: p.numItems, items: items, layers_listed: false
   };
+  room = LIST_ROOM - jsonSize(o);
+  for (i = 0; i < page.length; i++) {
+    info = itemInfo(page[i]); room -= jsonSize(info) + 1;
+    if (room < 0 && items.length) break; // always at least one item, so paging moves on
+    items.push(info);
+  }
+  // all the layers or none, so layers_listed holds for the whole page
+  withLayers = total <= PROJECT_LAYERS_MAX && items.length === page.length;
+  for (i = 0; withLayers && i < items.length; i++) {
+    it = page[i]; lists[i] = [];
+    if (!(it instanceof CompItem)) continue;
+    room -= 12; // "layers":[],
+    for (j = 1; j <= it.numLayers && room >= 0; j++) { info = layerBrief(it.layer(j) as AVLayer, it); room -= jsonSize(info) + 1; lists[i].push(info); }
+    if (room < 0) withLayers = false;
+  }
+  for (i = 0; withLayers && i < items.length; i++) { if (page[i] instanceof CompItem) items[i].layers = lists[i]; }
+  o.layers_listed = withLayers;
   if (n !== items.length) { o.matched = n; if (off + items.length < n) o.next_offset = off + items.length; }
   return o;
 };
@@ -40,18 +56,20 @@ C.get_selection = function () {
 };
 
 // A comp and its layers (top of the stack first). On big comps, name / kind / at narrow the list and limit / offset
-// page it; kinds counts every layer by kind.
+// page it; kinds counts every layer by kind. A page ends early when the reply is full, whatever limit asks for.
 C.get_comp = function (a: Args["get_comp"]) {
   need(a, ["comp_id"]);
   var c = getComp(a.comp_id), o = compInfo(c, false), q = a.name ? String(a.name).toLowerCase() : "", lim = a.limit || 150, off = a.offset || 0,
-    rows = [], kinds: { [kind: string]: number } = {}, i, l, k, n = 0;
+    rows: LayerJson[] = [], kinds: { [kind: string]: number } = {}, i, l, k, n = 0, row, room = LIST_ROOM - jsonSize(o), full = false;
   for (i = 1; i <= c.numLayers; i++) {
     l = c.layer(i); k = layerKind(l); kinds[k] = (kinds[k] || 0) + 1;
     if (q && l.name.toLowerCase().indexOf(q) === -1) continue;
     if (a.kind && k !== a.kind) continue;
     if (has(a, "at") && (a.at < l.inPoint - 1e-6 || a.at >= l.outPoint - 1e-6)) continue;
-    if (n++ < off || rows.length >= lim) continue;
-    rows.push(layerBrief(l as AVLayer, c));
+    if (n++ < off || full || rows.length >= lim) continue;
+    row = layerBrief(l as AVLayer, c); room -= jsonSize(row) + 1;
+    if (room < 0 && rows.length) { full = true; continue; } // always at least one layer; the rest are only counted
+    rows.push(row);
   }
   o.layers = rows;
   if (c.numLayers > 20) o.kinds = kinds;

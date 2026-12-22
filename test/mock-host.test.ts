@@ -273,6 +273,45 @@ t("get_project filters by name and type and pages with limit / offset", () => {
   ok(w.call("open_project", { new: true }));
 });
 
+// the server refuses a reply over 25,000 characters: pages stop before that, leaving room for the notes it adds
+const REPLY_MAX = 24000;
+// as the server sends it: numbers at 6 significant digits (roundNumbers in src/tools/registry.ts)
+const sentSize = (v) => JSON.stringify(v, (_k, x) => (typeof x === "number" && !Number.isInteger(x) ? Number(x.toPrecision(6)) : x)).length;
+const pageAll = (call, key) => {
+  const seen = []; let offset = 0, pages = 0;
+  for (; offset !== undefined; pages++) {
+    assert.ok(pages < 50, "paging moves on");
+    const r = call(offset); ok(r);
+    assert.ok(r.result[key].length > 0, "a page is never empty");
+    assert.ok(sentSize(r.result) <= REPLY_MAX, `page at ${offset} is ${sentSize(r.result)} characters`);
+    seen.push(...r.result[key].map((x) => x.id)); offset = r.result.next_offset;
+  }
+  return { seen, pages };
+};
+
+t("get_project leaves out layers, then items, rather than pass the reply limit", () => {
+  const w = makeWorld();
+  for (let i = 0; i < 26; i++) { const c = w.comp("Scene number " + i); for (let j = 0; j < 10; j++) w.layer(c, `A headline "line" with a long descriptive name ${j}`, 1, 5); }
+  let r = w.call("get_project"); ok(r);
+  assert.equal(r.result.layers_listed, false); assert.equal(r.result.items.length, 26); assert.equal(r.result.next_offset, undefined); assert.equal(r.result.items[0].layers, undefined);
+  r = w.call("get_project", { limit: 5 }); assert.equal(r.result.layers_listed, true); assert.equal(r.result.items[0].layers.length, 10);
+  const big = makeWorld();
+  for (let i = 0; i < 450; i++) { const f = new big.FootageItem("/footage/A001_C" + i + "_a camera clip with a really long file name, as cameras and stock sites make them.mov"); big.world.items.push(f); }
+  r = big.call("get_project"); ok(r);
+  assert.ok(r.result.items.length < 200); assert.equal(r.result.matched, 450); assert.equal(r.result.next_offset, r.result.items.length);
+  const { seen } = pageAll((offset) => big.call("get_project", { limit: 500, offset }), "items");
+  assert.deepEqual(seen, big.world.items.map((x) => x.id));
+});
+
+t("get_comp returns the layers that fit when limit asks for more than one reply holds", () => {
+  const w = makeWorld(), c = w.comp("Big");
+  for (let i = 0; i < 480; i++) w.layer(c, "A layer with a fairly descriptive name " + i, 1, 5);
+  const r = w.call("get_comp", { comp_id: c.id, limit: 500 }); ok(r);
+  assert.equal(r.result.matched, 480); assert.equal(r.result.next_offset, r.result.layers.length); assert.equal(Object.values(r.result.kinds).reduce((a, b) => a + b, 0), 480);
+  const { seen, pages } = pageAll((offset) => w.call("get_comp", { comp_id: c.id, limit: 500, offset }), "layers");
+  assert.ok(pages > 1); assert.equal(new Set(seen).size, 480); assert.equal(seen.length, 480);
+});
+
 t("set_comp changes settings and handles the work area order", () => {
   const w = makeWorld(); const c = w.comp();
   const r = w.call("set_comp", { comp_id: c.id, name: "Main", width: 1080, height: 1350, work_area: { start: 2, duration: 3 } }); ok(r);
