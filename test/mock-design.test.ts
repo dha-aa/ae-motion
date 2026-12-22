@@ -418,6 +418,15 @@ t("get_text lists part styling as runs that differ from the first character", ()
   assert.deepEqual(plain(g.ranges), [{ start: 6, end: 9, text: "HOT", color: [1, 0, 0], faux_italic: true }]);
 });
 
+t("set_text indents reach startIndent / endIndent (leftIndent / rightIndent do nothing)", () => {
+  const w = makeWorld();
+  const id = ok(w.call("add_layer", { comp_id: 1, kind: "text", options: { text: "Indented" } })).id;
+  const r = ok(w.call("set_text", { layer_id: id, left_indent: 50, right_indent: 20, first_line_indent: 30 }));
+  assert.deepEqual([r.left_indent, r.right_indent, r.first_line_indent], [50, 20, 30]);
+  const ch = w.comp._layers.find((x) => x.id === id).doc._chars[0];
+  assert.deepEqual([ch.startIndent, ch.endIndent, ch.firstLineIndent], [50, 20, 30]);
+});
+
 t("set_text keeps part styling when the text changes: same words, the word that replaces a styled one, parts of a word", () => {
   // each letter of style: "." plain, "A" / "B" styled; [text, style, new text, style expected]
   const cases = [

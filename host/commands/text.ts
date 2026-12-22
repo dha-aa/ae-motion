@@ -9,7 +9,8 @@
 var TEXT_NUM: { [field: string]: string } = {
   size: "fontSize", tracking: "tracking", leading: "leading", baseline_shift: "baselineShift",
   stroke_width: "strokeWidth",
-  first_line_indent: "firstLineIndent", left_indent: "leftIndent", right_indent: "rightIndent",
+  // TextDocument calls them startIndent / endIndent; leftIndent / rightIndent were ignored without an error
+  first_line_indent: "firstLineIndent", left_indent: "startIndent", right_indent: "endIndent",
   space_before: "spaceBefore", space_after: "spaceAfter", tsume: "tsume"
 };
 var TEXT_BOOL: { [field: string]: string } = {

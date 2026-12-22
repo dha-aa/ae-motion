@@ -223,7 +223,7 @@ check("text ranges: part styling sticks (stroke too), reads back, and new text k
   expect((await call("set_text", { layer_id: p, text: "$" })).ranges_cleared === true, "no styled part left is said");
 });
 
-check("text paragraphs: new text keeps each paragraph's alignment, indents and spacing", async () => {
+check("text paragraphs: indents stick, and new text keeps each paragraph's alignment, indents and spacing", async () => {
   const on = await startClient({ AE_MCP_ALLOW_JSX: "1" });
   try {
     const id = (await call("add_layer", { comp_id: comp, kind: "text", options: { name: "Paragraphs", text: "Title\nSecond line", text_style: { size: 40, justification: "left" } } })).id;
@@ -239,6 +239,8 @@ check("text paragraphs: new text keeps each paragraph's alignment, indents and s
     await call("set_text", { layer_id: id, text: "A new title\nAnother line" });
     const after = await lines("");
     expect(JSON.stringify(after) === JSON.stringify(before), "the same after new text", { before, after });
+    const set = await call("set_text", { layer_id: id, left_indent: 50, right_indent: 20 }), real = await lines("");
+    expect(set.left_indent === 50 && set.right_indent === 20 && real.every((l) => l[2] === 50), "left_indent and right_indent reach After Effects", { set, real });
   } finally { on.close(); }
 });
 
