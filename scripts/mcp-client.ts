@@ -11,14 +11,17 @@ export type Tool = { name: string; description?: string; inputSchema?: unknown; 
 /** A tool result: `value` is the parsed JSON text (or the raw text), `images` the number of image blocks, `imageData` their base64 PNGs. */
 export type ToolResult = { isError: boolean; value: any; images: number; imageData: string[] };
 export type Client = {
+  /** What the server tells a client at connect time. */
+  instructions: string;
   call(tool: string, args?: Record<string, unknown>): Promise<ToolResult>;
   tools(): Promise<Tool[]>;
   close(): void;
 };
 
-export async function startClient(env: Record<string, string> = {}): Promise<Client> {
-  if (!fs.existsSync(SERVER)) throw new Error("dist/index.js missing: run `npm run build` first");
-  const p = spawn(process.execPath, [SERVER], { env: { ...process.env, AE_MCP_UPDATE_CHECK: "0", AE_MCP_TOOLSETS: "all", ...env }, stdio: ["pipe", "pipe", "inherit"] });
+/** server: another build's dist/index.js, to talk to an older version. */
+export async function startClient(env: Record<string, string> = {}, server = SERVER): Promise<Client> {
+  if (!fs.existsSync(server)) throw new Error("dist/index.js missing: run `npm run build` first");
+  const p = spawn(process.execPath, [server], { env: { ...process.env, AE_MCP_UPDATE_CHECK: "0", AE_MCP_TOOLSETS: "all", ...env }, stdio: ["pipe", "pipe", "inherit"] });
   let buf = "", nextId = 1;
   const waiters = new Map<number, (m: { result?: any; error?: unknown }) => void>();
   p.stdout.on("data", (d) => {
@@ -37,9 +40,10 @@ export async function startClient(env: Record<string, string> = {}): Promise<Cli
     waiters.set(id, (m) => { clearTimeout(timer); if (m.error) reject(new Error(JSON.stringify(m.error))); else resolve(m.result); });
     p.stdin.write(JSON.stringify({ jsonrpc: "2.0", id, method, params }) + "\n");
   });
-  await request("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "ae-motion-scripts", version: "1" } });
+  const hello = await request("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "ae-motion-scripts", version: "1" } });
   p.stdin.write(JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }) + "\n");
   return {
+    instructions: hello.instructions ?? "",
     async call(tool, args = {}) {
       const r = await request("tools/call", { name: tool, arguments: args });
       let value: any = null;

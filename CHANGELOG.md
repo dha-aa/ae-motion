@@ -9,12 +9,13 @@ All notable changes. Versions follow [semantic versioning](https://semver.org); 
 - `get_comp` with a large `limit` returns the layers that fit and `next_offset`, instead of an error.
 - `set_camera`, `set_light` and `set_3d` change nothing when the call fails. A wrong `focus_on_layer_id` or `look_at_layer_id`, a value on an animated property, or a setting the layer does not have (a falloff distance without falloff) used to leave the new name, zoom, intensity or position in place although the call returned an error. A number out of a property's range now says what the range is.
 - `set_text` with new text keeps the styling of its parts. Changing `$49` to `$39` made the big white digits small and orange like the `$`, because After Effects gives new text the first character's style. The same words now keep their styling and a changed word takes that of the word it replaces; the result's `ranges` show what came out. Passing `ranges` with the text still means only those apply.
+- `find_effects` answers in about 10 ms instead of 4.5 s or more. It asked After Effects for the whole effects list again at every step of its search.
 
 ### Changed
 - `get_project` gives only the number of layers (`num_layers`, `layers_listed: false`) for a comp of more than 100 layers when the page has other comps. One comp of captions used to fill most of the reply, or push every other comp's layers out of it. `name` or `get_comp` still list them.
 - `set_text` returns each range with the fields you passed, read back, so there is no need to read the text again.
 - `set_3d` with `three_d: false` refuses `z`, `orientation`, `rotation` x / y and `material`, which only a 3D layer has.
-- A new evaluation (`test/eval/run.ts`) measures how well a model works with the tools: questions and small jobs in a fixed project, checked by code.
+- A new evaluation (`test/eval/run.ts`) measures how well a model works with the tools: questions and small jobs in a fixed project, checked by code. `test/compare/run.ts` compares two versions without a model: the same calls on both, with tokens, time and failures side by side.
 - More errors say what to do next. A layer from the wrong comp is named together with both comps (`focus_on_layer_id 12 (Title) is in comp 3 (Intro), not comp 1 (Main)`) instead of "That layer is in a different comp", and a rejected look-at, shake, rig or text reveal expression, a missing menu command, a file without audio and a layer of the wrong kind each come with a way forward.
 
 ## 2.28.2 — 2026-12-19

@@ -168,6 +168,21 @@ node test/live/run.ts --yes --only spring               # checks whose name cont
 
 Each check gets its own comp. CI can't run them (no After Effects), so run them before a release and after any change to `host/` or `panel/`; when a mock gets a new quirk, add a live check for it. `scripts/mcp-client.ts` is the small stdio MCP client they use.
 
+## Is a change better?
+
+It depends on what changed:
+
+- **A bug fix:** a test that fails on the old code and passes on the new one (`CONTRIBUTING.md`).
+- **Smaller or faster replies:** `test/compare/run.ts`. It runs about 35 calls on an older version and on this checkout, in the running After Effects and on the same project, and prints each reply's tokens, its time, and what fails now but worked before (exit code 1). No model, no cost, about a minute.
+- **Tool descriptions, instructions or the guide:** only a model can show it. Run the evaluation below on both versions, more than once.
+
+```bash
+npm run build && node test/compare/run.ts --yes              # against the newest release; replaces the open project
+node test/compare/run.ts --yes --from main --only text       # another tag, branch or commit; calls whose name contains "text"
+```
+
+Token counts are the same every time, so any change in them is real. Times vary, so only differences of at least 30% and 40 ms are marked. More tokens can be right (a reply that now saves a second call): "reply changed" marks what to read, and both replies are saved in the folder it prints. The older version is built once in the temp folder; After Effects is left with this checkout's build. When a tool gets a new use worth watching, add a call to `calls()`.
+
 ## Evaluation with a model
 
 The tests check that the tools work; `test/eval/run.ts` checks that a model can use them. It builds a small fixed project in the running After Effects (`test/eval/fixture.ts`, no footage files), then runs Claude Code headless (`claude -p`, with only ae-motion's tools) once per task, with Claude Opus 5.6 (`--model` picks another):
@@ -180,7 +195,7 @@ npm run build && node test/eval/run.ts --yes                 # replaces the open
 node test/eval/run.ts --yes --only price                     # tasks whose name contains "price"
 ```
 
-The report (`report.md` in the folder it prints, next to each task's full transcript) lists the calls, tool errors and what the model says slowed it down. That is usually worth more than the score: a task that passes after 30 calls, or the same complaint in several tasks, points at a tool to improve. Results vary a little from run to run, so look at more than one before concluding that a change helped. Not part of `npm test`.
+The report (`report.md` in the folder it prints, next to each task's full transcript) lists the calls, tool errors and what the model says slowed it down. That is usually worth more than the score: a task that passes after 30 calls, or the same complaint in several tasks, points at a tool to improve. Results vary a little from run to run, so look at more than one before concluding that a change helped. Not part of `npm test`. It is for changes to descriptions, instructions or the guide, and before a big release: its score is close to full, so it shows little about other changes.
 
 When you change the fixture, check the answers again, and that each job's check fails on the untouched comp and passes on a correct solution.
 

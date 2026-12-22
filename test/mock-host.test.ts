@@ -112,8 +112,8 @@ function makeWorld({ startShiftsInOut = true, inKeepsDuration = true } = {}) {
       removeUnusedFootage() { const unused = world.items.filter((i) => i instanceof FootageItem && i.usedIn.length === 0); world.items = world.items.filter((i) => !unused.includes(i)); return unused.length; },
     },
     beginUndoGroup() {}, endUndoGroup() {},
-    // 120 blurs and one glow
-    effects: [...Array.from({ length: 120 }, (_, i) => ({ displayName: "Blur " + (i + 1), matchName: "MOCK Blur " + (i + 1), category: "Blur & Sharpen" })), { displayName: "Glow", matchName: "ADBE Glo2", category: "Stylize" }],
+    // 120 blurs and one glow; After Effects builds the whole list anew each time it is asked for
+    effectsReads: 0, get effects() { this.effectsReads++; return [...Array.from({ length: 120 }, (_, i) => ({ displayName: "Blur " + (i + 1), matchName: "MOCK Blur " + (i + 1), category: "Blur & Sharpen" })), { displayName: "Glow", matchName: "ADBE Glo2", category: "Stylize" }]; },
     opened: [], open(f) { this.opened.push(f.path); return {}; },
     newProjects: 0, newProject() { this.newProjects++; return {}; },
   };
@@ -577,8 +577,9 @@ t("open_project protects unsaved work and closes without a save dialog when disc
 });
 
 t("find_effects pages its matches: limit / offset, matched and next_offset only when there are more", () => {
-  const { call } = makeWorld();
+  const { call, app } = makeWorld();
   const one = call("find_effects", { query: "glow" }).result;
+  assert.equal(app.effectsReads, 1, "the list is read once, not at every step (4.5 s and more in After Effects)");
   if (one.effects.length !== 1 || one.effects[0].match_name !== "ADBE Glo2" || "matched" in one || "next_offset" in one) throw new Error("one match: " + JSON.stringify(one));
   const first = call("find_effects", { query: "blur" }).result;
   if (first.effects.length !== 50 || first.matched !== 120 || first.next_offset !== 50) throw new Error("default page: " + JSON.stringify([first.effects.length, first.matched, first.next_offset]));
