@@ -1,7 +1,7 @@
 /**
  * run_jsx, the escape hatch and the tool of last resort. Off unless AE_MCP_ALLOW_JSX=1. Raw ExtendScript skips the
  * validation, path sandbox and error handling the dedicated tools give, so its description steers models to them first.
- * Host side: host/commands/output.jsx.
+ * Host side: host/commands/output.ts.
  */
 import { z } from "zod";
 import { jsxEnabled } from "../config.js";
