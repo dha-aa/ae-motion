@@ -1,6 +1,6 @@
 /**
  * Design tools: layout (align, distribute, anchor points), shapes, layer styles and text-to-shapes.
- * Host side: host/commands/design.jsx (geometry in host/core/layout.jsx).
+ * Host side: host/commands/design.ts (geometry in host/core/layout.ts).
  */
 import { z } from "zod";
 import type { ToolRegistry } from "./registry.js";

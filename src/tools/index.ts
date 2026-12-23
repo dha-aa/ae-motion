@@ -1,18 +1,18 @@
 /**
  * Registers every tool. Each module covers one group and has a matching host file:
  *
- *   src/tools/inspect.ts   <-> host/commands/inspect.jsx
- *   src/tools/project.ts   <-> host/commands/project.jsx
- *   src/tools/layers.ts    <-> host/commands/layers.jsx
- *   src/tools/timeline.ts  <-> host/commands/timeline.jsx   (incl. markers)
- *   src/tools/audio.ts     <-> host/commands/audio.jsx      (beats, audio_react, sound effects)
- *   src/tools/masks.ts     <-> host/commands/masks.jsx
- *   src/tools/animate.ts   <-> host/commands/animate.jsx, host/commands/text.jsx
- *   src/tools/motion.ts    <-> host/commands/motion.jsx     (moves, springs, text reveals, transitions, review)
- *   src/tools/scene3d.ts   <-> host/commands/scene3d.jsx
- *   src/tools/design.ts    <-> host/commands/design.jsx    (layout, shapes, layer styles)
- *   src/tools/output.ts    <-> host/commands/output.jsx    (preview, render)
- *   src/tools/scripting.ts <-> host/commands/output.jsx    (run_jsx)
+ *   src/tools/inspect.ts   <-> host/commands/inspect.ts
+ *   src/tools/project.ts   <-> host/commands/project.ts
+ *   src/tools/layers.ts    <-> host/commands/layers.ts
+ *   src/tools/timeline.ts  <-> host/commands/timeline.ts   (incl. markers)
+ *   src/tools/audio.ts     <-> host/commands/audio.ts      (beats, audio_react, sound effects)
+ *   src/tools/masks.ts     <-> host/commands/masks.ts
+ *   src/tools/animate.ts   <-> host/commands/animate.ts, host/commands/text.ts
+ *   src/tools/motion.ts    <-> host/commands/motion.ts     (moves, springs, text reveals, transitions, review)
+ *   src/tools/scene3d.ts   <-> host/commands/scene3d.ts
+ *   src/tools/design.ts    <-> host/commands/design.ts    (layout, shapes, layer styles)
+ *   src/tools/output.ts    <-> host/commands/output.ts    (preview, render)
+ *   src/tools/scripting.ts <-> host/commands/output.ts    (run_jsx)
  *   src/tools/meta.ts      (server only: check_for_updates)
  *   src/tools/batch.ts     (server only: batch, always on)
  *   load_tools (below)     (server only: listed while some groups are hidden from tools/list)

@@ -1,4 +1,4 @@
-/** Timeline editing and marker tools. Host side: host/commands/timeline.jsx. */
+/** Timeline editing and marker tools. Host side: host/commands/timeline.ts. */
 import { z } from "zod";
 import { AeToolError } from "../errors.js";
 import { findCuts, findFfmpeg } from "../render/check.js";

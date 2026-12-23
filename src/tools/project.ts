@@ -1,4 +1,4 @@
-/** Project and composition tools. Host side: host/commands/project.jsx. */
+/** Project and composition tools. Host side: host/commands/project.ts. */
 import fs from "node:fs";
 import path from "node:path";
 import { z } from "zod";

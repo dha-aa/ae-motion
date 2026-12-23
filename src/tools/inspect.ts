@@ -1,4 +1,4 @@
-/** Read-only inspection tools. Host side: host/commands/inspect.jsx. */
+/** Read-only inspection tools. Host side: host/commands/inspect.ts. */
 import { z } from "zod";
 import { guideState } from "../guide.js";
 import { knownUpdate } from "../update.js";
