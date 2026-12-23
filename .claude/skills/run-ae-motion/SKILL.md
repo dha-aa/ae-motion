@@ -104,7 +104,7 @@ npm run typecheck   # also covers the driver
 node test/live/run.ts --yes   # live suite against real AE, about 10 s: "35/35 live checks passed"
 ```
 
-The live suite **replaces the open project**: run it only when `get_project` shows `num_items: 0`, or the user agreed. It leaves its test comps in an unsaved project; empty it again with `node $D call open_project '{"new":true,"discard_unsaved":true}'`.
+The live suite **replaces the open project**: call `get_project` in its own step right before each run, and run it only when that shows `project_path: null` and `num_items: 0`. Otherwise ask the user first. It leaves its test comps in an unsaved project; empty it again with `node $D call open_project '{"new":true,"discard_unsaved":true}'`.
 
 ## Gotchas
 
