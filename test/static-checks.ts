@@ -31,7 +31,19 @@ const TMP = fs.mkdtempSync(path.join(os.tmpdir(), "ae-motion-static-"));
 const checkFile = path.join(TMP, "host_check.js");
 fs.writeFileSync(checkFile, host);
 try { execFileSync(process.execPath, ["--check", checkFile]); report(true, "host.jsx parses"); } catch (e) { report(false, "host.jsx syntax: " + (e instanceof Error ? e.message : String(e))); }
-fs.rmSync(TMP, { recursive: true, force: true });
+try {
+  const linkedCheckout = path.join(TMP, "linked checkout");
+  fs.symlinkSync(ROOT, linkedCheckout, "junction");
+  for (const [script, expected] of [
+    ["host-args.ts", /args\.d\.ts is current/],
+    ["build-host.ts", /^built .*host\.jsx/],
+  ] as const) {
+    const output = execFileSync(process.execPath, [path.join(linkedCheckout, "scripts", script)], { encoding: "utf8", timeout: 10000 });
+    report(expected.test(output), script + " runs through a linked checkout (output: " + JSON.stringify(output.trim()) + ")");
+  }
+} finally {
+  fs.rmSync(TMP, { recursive: true, force: true });
+}
 
 // 1a. every object schema in src/ rejects unknown keys (a typo like `colour` must fail, not be dropped silently)
 const plainObjects: string[] = [];

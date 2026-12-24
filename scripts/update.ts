@@ -9,7 +9,7 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { pathToFileURL } from "node:url";
+import { isMain } from "./is-main.ts";
 
 /** The newest vX.Y.Z tag, compared numerically ("v2.10.0" > "v2.9.1"); other tag names are ignored. */
 export function latestTag(tags: string[]): string | undefined {
@@ -62,4 +62,4 @@ function main(): number {
   return r.status ?? 1;
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) process.exit(main());
+if (isMain(import.meta)) process.exit(main());

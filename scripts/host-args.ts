@@ -7,6 +7,7 @@ import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { isMain } from "./is-main.ts";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 export const ARGS_OUT = path.join(ROOT, "host", "args.d.ts");
@@ -91,7 +92,7 @@ export function writeIfChanged(file: string, text: string): boolean {
   return true;
 }
 
-if (process.argv[1] && import.meta.url === new URL("file://" + path.resolve(process.argv[1])).href) {
+if (isMain(import.meta)) {
   const wrote = writeIfChanged(ARGS_OUT, argsFile(await listTools(), SERVER_ONLY));
   console.log(path.relative(ROOT, ARGS_OUT) + (wrote ? ": written" : " is current"));
 }

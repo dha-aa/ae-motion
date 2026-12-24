@@ -19,7 +19,8 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
+import { isMain } from "./is-main.ts";
 
 export interface ToolSpec { url: string; sha256: string; file: string }
 
@@ -78,7 +79,7 @@ export async function findSigner(spec: ToolSpec | null, cacheDir: string, env: N
   return file;
 }
 
-/** Copies src into dest, then signs it there. Throws if any step fails; dest is then left for the caller to redo. */
+/** Signs the source and extracts the result into a private staging directory. */
 export async function installSigned(src: string, dest: string, signerSpec: ToolSpec | null, env: NodeJS.ProcessEnv, deps: Deps): Promise<void> {
   const signer = await findSigner(signerSpec, path.join(stateDir(env), "zxpsign"), env, deps);
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "ae-motion-sign-"));
@@ -91,9 +92,10 @@ export async function installSigned(src: string, dest: string, signerSpec: ToolS
     // run in the temp folder: ZXPSignCmd (OpenSSL) leaves a .rnd file in its working folder
     deps.run(signer, ["-selfSignedCert", "US", "NA", "ae-motion", "ae-motion panel (this computer)", password, cert, "-validityDays", "3650"], tmp);
     deps.run(signer, ["-sign", stage, zxp, cert, password], tmp);
-    fs.rmSync(dest, { recursive: true, force: true });
-    fs.mkdirSync(dest, { recursive: true });
-    deps.extract(zxp, dest);
+    fs.mkdirSync(dest);
+    try { deps.extract(zxp, dest); }
+    catch (cause) { throw new Error("Could not extract the signed panel: " + String(cause), { cause }); }
+    checkPanel(dest);
     deps.run(signer, ["-verify", dest], tmp);
   } finally {
     // the certificate is single-use: CEP checks the files against the signature, not the signer
@@ -103,28 +105,86 @@ export async function installSigned(src: string, dest: string, signerSpec: ToolS
 
 export interface Result { signed: boolean; reason?: string }
 
-/** Installs src (the built panel/) into dest, signed when possible, and writes install.json for repo. */
-export async function installPanel(src: string, dest: string, repo: string, env: NodeJS.ProcessEnv = process.env, deps: Deps = defaultDeps, signerSpec: ToolSpec | null = ZXPSIGNCMD[process.platform] ?? null): Promise<Result> {
-  let result: Result;
-  if (env.AE_MCP_SIGN_PANEL === "0") result = { signed: false, reason: "AE_MCP_SIGN_PANEL=0" };
-  else {
-    try {
-      await installSigned(src, dest, signerSpec, env, deps);
-      result = { signed: true };
-    } catch (e) {
-      result = { signed: false, reason: String((e as { stderr?: string }).stderr || (e as Error).message || e).trim().split("\n")[0] };
+function checkPanel(dir: string): void {
+  for (const file of ["CSXS/manifest.xml", "index.html", "main.js", "host/host.jsx"]) {
+    const target = path.join(dir, file);
+    const stat = fs.statSync(target, { throwIfNoEntry: false });
+    if (!stat?.isFile() || !stat.size) throw new Error("Missing or empty panel file: " + target);
+  }
+}
+
+function renameWithRetry(from: string, to: string): void {
+  if (process.platform !== "win32") return fs.renameSync(from, to);
+  // Antivirus can briefly lock newly extracted files. Keep the swap synchronous and retry for at most 750 ms.
+  const wait = new Int32Array(new SharedArrayBuffer(4));
+  for (let delay = 50; ; delay *= 2) {
+    try { return fs.renameSync(from, to); }
+    catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (delay > 400 || (code !== "EPERM" && code !== "EACCES" && code !== "EBUSY")) throw error;
+      Atomics.wait(wait, 0, 0, delay);
     }
   }
-  if (!result.signed) {
-    fs.rmSync(dest, { recursive: true, force: true });
-    fs.mkdirSync(dest, { recursive: true });
-    fs.cpSync(src, dest, { recursive: true, dereference: true });
+}
+
+function cleanStaging(dir: string, log: Deps["log"]): void {
+  try { fs.rmSync(dir, { recursive: true, force: true }); }
+  catch (error) { log(`Warning: could not remove installer staging folder ${dir}: ${error}`); }
+}
+
+/** Installs src (the built panel/) into dest, signed when possible, and writes install.json for repo. */
+export async function installPanel(src: string, dest: string, repo: string, env: NodeJS.ProcessEnv = process.env, deps: Deps = defaultDeps, signerSpec: ToolSpec | null = ZXPSIGNCMD[process.platform] ?? null): Promise<Result> {
+  checkPanel(src);
+  fs.mkdirSync(path.dirname(dest), { recursive: true });
+  // Same filesystem as dest, so promotion and rollback are directory renames.
+  const work = fs.mkdtempSync(path.join(path.dirname(dest), ".ae-motion-install-"));
+  const candidate = path.join(work, "candidate"), previous = path.join(work, "previous");
+  let result: Result;
+  try {
+    if (env.AE_MCP_SIGN_PANEL === "0") result = { signed: false, reason: "AE_MCP_SIGN_PANEL=0" };
+    else {
+      try {
+        await installSigned(src, candidate, signerSpec, env, deps);
+        result = { signed: true };
+      } catch (e) {
+        result = { signed: false, reason: String((e as { stderr?: string }).stderr || (e as Error).message || e).trim().split("\n")[0] };
+      }
+    }
+    if (!result.signed) {
+      fs.rmSync(candidate, { recursive: true, force: true });
+      fs.cpSync(src, candidate, { recursive: true, dereference: true });
+    }
+    checkPanel(candidate);
+    const state = stateDir(env);
+    fs.mkdirSync(state, { recursive: true });
+    const metadata = fs.mkdtempSync(path.join(state, ".install-"));
+    try {
+      const record = path.join(metadata, "install.json");
+      fs.writeFileSync(record, JSON.stringify({ repo, path: env.PATH || "" }));
+      if (fs.lstatSync(dest, { throwIfNoEntry: false })) renameWithRetry(dest, previous);
+      let promoted = false;
+      try {
+        renameWithRetry(candidate, dest);
+        promoted = true;
+        checkPanel(dest);
+        renameWithRetry(record, path.join(state, "install.json"));
+      } catch (error) {
+        if (promoted) renameWithRetry(dest, candidate);
+        if (fs.lstatSync(previous, { throwIfNoEntry: false })) renameWithRetry(previous, dest);
+        throw error;
+      }
+    } finally {
+      cleanStaging(metadata, deps.log);
+    }
+  } catch (error) {
+    // Never discard the old installation if the OS also refused rollback.
+    if (fs.lstatSync(previous, { throwIfNoEntry: false })) {
+      throw new Error("Installation failed; previous panel retained at " + previous, { cause: error });
+    }
+    cleanStaging(work, deps.log);
+    throw error;
   }
-  // For the panel's Update button: where the repo is, and a PATH that finds git, node and npm (After Effects started
-  // from the Dock has a minimal PATH, so it would not find Homebrew or nvm installs).
-  const state = stateDir(env);
-  fs.mkdirSync(state, { recursive: true });
-  fs.writeFileSync(path.join(state, "install.json"), JSON.stringify({ repo, path: env.PATH || "" }));
+  cleanStaging(work, deps.log);
   if (result.signed) deps.log("Panel installed and signed (self-signed on this computer).");
   else deps.log(`Panel installed unsigned (${result.reason}). It loads only where After Effects honours PlayerDebugMode, which the installer turns on; see docs/setup.md, Troubleshooting.`);
   return result;
@@ -138,4 +198,4 @@ async function main(): Promise<number> {
   return 0;
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) process.exit(await main());
+if (isMain(import.meta)) process.exit(await main());
