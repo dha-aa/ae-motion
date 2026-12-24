@@ -54,12 +54,13 @@ It checks out the newest release (a `vX.Y.Z` tag: `main` can hold unreleased wor
 installs releases only, so installing `main` would have the first Update move it back), then runs the installer for
 this OS. That takes about a minute (`npm install`, build) and does everything that can be scripted: it builds the
 server and checks it starts (`Server: starts and lists N tools`), installs the After Effects panel (signed on this
-computer; the `Panel installed ...` line says whether it worked), allows unsigned panels as a fallback, and registers the server with Claude Desktop and with Claude Code (user scope, every project). Read its
-output. A macOS install can run from a symlinked checkout. The installer verifies the required panel files before
-reporting success and preserves the previous panel if replacement fails. The lines starting `Claude Desktop:` and `Claude Code:` say what it registered or skipped and why. If it
-fails, show the user the error; do not edit files in the repo to work around it.
-Symlinked checkout paths are supported. If the replacement panel is incomplete, installation exits with an error
-and preserves the previous panel when one is installed.
+computer; the `Panel installed ...` line says whether it worked), allows unsigned panels as a fallback, and registers
+the server with Claude Desktop and with Claude Code (user scope, every project). Read its output. The lines starting
+`Claude Desktop:` and `Claude Code:` say what it registered or skipped and why. If it fails, show the user the error;
+do not edit files in the repo to work around it.
+Symlinked checkout paths are supported. If the signed panel cannot be unpacked into a complete panel, the installer
+tries the unsigned copy. If replacement fails, installation exits with an error and preserves the previous panel
+when one is installed. If only staging cleanup fails, the install succeeds and prints a warning with the leftover path.
 
 For another MCP client (Cursor, Codex, Windsurf, VS Code), add a stdio server to that client's config yourself:
 command `node`, argument the absolute path of `dist/index.js` in the repo folder, name `ae-motion`.

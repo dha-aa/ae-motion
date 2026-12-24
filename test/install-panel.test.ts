@@ -152,7 +152,26 @@ await t("physical and linked CLI paths install a complete panel and reject an in
   }
 });
 
-for (const failure of ["truncated extraction", "promotion", "metadata replacement"]) {
+for (const failure of ["failed extraction", "truncated extraction"]) {
+  await t(failure + " falls back to a complete unsigned panel", async () => {
+    const deps = fakeDeps();
+    const extract = deps.extract;
+    deps.extract = (zxp, to) => {
+      extract(zxp, to);
+      if (failure === "failed extraction") throw new Error("unpack failed");
+      fs.unlinkSync(path.join(to, "index.html"));
+    };
+    const result = await installPanel(src, dest, tmp, env(), deps);
+    eq(result.signed, false, "unsigned fallback");
+    const reason = failure === "failed extraction" ? "unpack failed" : "index.html";
+    eq(result.reason?.endsWith(reason), true, String(result.reason));
+    eq(files(dest), files(src), "all source files, no partial signature");
+    eq(JSON.parse(fs.readFileSync(path.join(state, "install.json"), "utf8")).repo, tmp, "new install record");
+    eq(deps.calls.map((c) => c[1]), ["-selfSignedCert", "-sign"], "incomplete payload never reaches verification");
+  });
+}
+
+for (const failure of ["promotion", "metadata replacement"]) {
   await t(failure + " preserves the previous panel and installation record", async () => {
     const root = fs.mkdtempSync(path.join(tmp, "rollback-"));
     const installed = path.join(root, "panel"), record = path.join(root, "install.json");
@@ -160,14 +179,13 @@ for (const failure of ["truncated extraction", "promotion", "metadata replacemen
     fs.writeFileSync(path.join(installed, "main.js"), "old panel");
     fs.writeFileSync(record, "old record");
     const deps = fakeDeps();
-    const extract = deps.extract;
-    deps.extract = (zxp, to) => {
-      extract(zxp, to);
-      if (failure === "truncated extraction") fs.unlinkSync(path.join(to, "index.html"));
-    };
     const rename = fs.renameSync;
+    let promotionAttempts = 0;
     const spy = mock.method(fs, "renameSync", (from: string, to: string) => {
-      if (failure === "promotion" && path.basename(from) === "candidate" && to === installed) throw new Error(failure);
+      if (failure === "promotion" && path.basename(from) === "candidate" && to === installed) {
+        promotionAttempts++;
+        throw Object.assign(new Error(failure), { code: "EPERM" });
+      }
       if (failure === "metadata replacement" && to === record) throw new Error(failure);
       rename(from, to);
     });
@@ -175,8 +193,8 @@ for (const failure of ["truncated extraction", "promotion", "metadata replacemen
     try { await installPanel(src, installed, tmp, env({ AE_MCP_BRIDGE_FILE: path.join(root, "bridge.json") }), deps); }
     catch (e) { message = errText(e); }
     finally { spy.mock.restore(); }
-    if (failure === "truncated extraction") eq(message.endsWith(path.join("candidate", "index.html")), true, message);
-    else eq(message, failure, "failure surfaced");
+    eq(message, failure, "failure surfaced");
+    if (failure === "promotion") eq(promotionAttempts, process.platform === "win32" ? 5 : 1, "bounded promotion attempts");
     eq(files(installed), files(src), "all previous files survive");
     for (const file of files(src)) {
       const expected = file === "main.js" ? "old panel" : fs.readFileSync(path.join(src, file), "utf8");
@@ -184,6 +202,49 @@ for (const failure of ["truncated extraction", "promotion", "metadata replacemen
     }
     eq(fs.readFileSync(record, "utf8"), "old record", "previous record");
     eq(fs.readdirSync(root).sort(), ["install.json", "panel"], "staging cleaned up");
+  });
+}
+
+if (process.platform === "win32") {
+  for (const code of ["EPERM", "EACCES", "EBUSY"]) {
+    await t("retries a Windows folder rename after " + code, async () => {
+      const rename = fs.renameSync;
+      let attempts = 0;
+      const spy = mock.method(fs, "renameSync", (from: string, to: string) => {
+        if (to === dest && ++attempts === 1) throw Object.assign(new Error("panel locked"), { code });
+        rename(from, to);
+      });
+      try {
+        const result = await installPanel(src, dest, tmp, env(), fakeDeps());
+        eq(result.signed, true, "signed install succeeds");
+        eq(attempts, 2, "promotion attempted twice");
+        eq(fs.existsSync(path.join(dest, "META-INF", "signatures.xml")), true, "signed panel promoted");
+      } finally { spy.mock.restore(); }
+    });
+  }
+}
+
+for (const prefix of [".install-", ".ae-motion-install-"]) {
+  await t("cleanup failure for " + prefix + " warns and keeps the successful install", async () => {
+    const deps = fakeDeps();
+    const rm = fs.rmSync;
+    let leftover = "";
+    const spy = mock.method(fs, "rmSync", (...args: Parameters<typeof fs.rmSync>) => {
+      const target = String(args[0]);
+      if (path.basename(target).startsWith(prefix)) {
+        leftover = target;
+        throw Object.assign(new Error("folder locked"), { code: "EBUSY" });
+      }
+      rm(...args);
+    });
+    try {
+      const result = await installPanel(src, dest, tmp, env(), deps);
+      eq(result.signed, true, "install still succeeds");
+      eq(fs.existsSync(path.join(dest, "META-INF", "signatures.xml")), true, "signed panel promoted");
+      eq(JSON.parse(fs.readFileSync(path.join(state, "install.json"), "utf8")).repo, tmp, "new install record");
+      eq(Boolean(leftover), true, "cleanup attempted");
+      eq(deps.logs.some((line) => line.includes("Warning") && line.includes(leftover)), true, "warning names the leftover folder");
+    } finally { spy.mock.restore(); }
   });
 }
 

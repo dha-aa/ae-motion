@@ -79,8 +79,6 @@ export async function findSigner(spec: ToolSpec | null, cacheDir: string, env: N
   return file;
 }
 
-class PanelPayloadError extends Error {}
-
 /** Signs the source and extracts the result into a private staging directory. */
 export async function installSigned(src: string, dest: string, signerSpec: ToolSpec | null, env: NodeJS.ProcessEnv, deps: Deps): Promise<void> {
   const signer = await findSigner(signerSpec, path.join(stateDir(env), "zxpsign"), env, deps);
@@ -96,7 +94,7 @@ export async function installSigned(src: string, dest: string, signerSpec: ToolS
     deps.run(signer, ["-sign", stage, zxp, cert, password], tmp);
     fs.mkdirSync(dest);
     try { deps.extract(zxp, dest); }
-    catch (cause) { throw new PanelPayloadError("Could not extract the signed panel: " + String(cause), { cause }); }
+    catch (cause) { throw new Error("Could not extract the signed panel: " + String(cause), { cause }); }
     checkPanel(dest);
     deps.run(signer, ["-verify", dest], tmp);
   } finally {
@@ -111,8 +109,27 @@ function checkPanel(dir: string): void {
   for (const file of ["CSXS/manifest.xml", "index.html", "main.js", "host/host.jsx"]) {
     const target = path.join(dir, file);
     const stat = fs.statSync(target, { throwIfNoEntry: false });
-    if (!stat?.isFile() || !stat.size) throw new PanelPayloadError("Missing or empty panel file: " + target);
+    if (!stat?.isFile() || !stat.size) throw new Error("Missing or empty panel file: " + target);
   }
+}
+
+function renameWithRetry(from: string, to: string): void {
+  if (process.platform !== "win32") return fs.renameSync(from, to);
+  // Antivirus can briefly lock newly extracted files. Keep the swap synchronous and retry for at most 750 ms.
+  const wait = new Int32Array(new SharedArrayBuffer(4));
+  for (let delay = 50; ; delay *= 2) {
+    try { return fs.renameSync(from, to); }
+    catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (delay > 400 || (code !== "EPERM" && code !== "EACCES" && code !== "EBUSY")) throw error;
+      Atomics.wait(wait, 0, 0, delay);
+    }
+  }
+}
+
+function cleanStaging(dir: string, log: Deps["log"]): void {
+  try { fs.rmSync(dir, { recursive: true, force: true }); }
+  catch (error) { log(`Warning: could not remove installer staging folder ${dir}: ${error}`); }
 }
 
 /** Installs src (the built panel/) into dest, signed when possible, and writes install.json for repo. */
@@ -130,7 +147,6 @@ export async function installPanel(src: string, dest: string, repo: string, env:
         await installSigned(src, candidate, signerSpec, env, deps);
         result = { signed: true };
       } catch (e) {
-        if (e instanceof PanelPayloadError) throw e;
         result = { signed: false, reason: String((e as { stderr?: string }).stderr || (e as Error).message || e).trim().split("\n")[0] };
       }
     }
@@ -145,30 +161,30 @@ export async function installPanel(src: string, dest: string, repo: string, env:
     try {
       const record = path.join(metadata, "install.json");
       fs.writeFileSync(record, JSON.stringify({ repo, path: env.PATH || "" }));
-      if (fs.lstatSync(dest, { throwIfNoEntry: false })) fs.renameSync(dest, previous);
+      if (fs.lstatSync(dest, { throwIfNoEntry: false })) renameWithRetry(dest, previous);
       let promoted = false;
       try {
-        fs.renameSync(candidate, dest);
+        renameWithRetry(candidate, dest);
         promoted = true;
         checkPanel(dest);
-        fs.renameSync(record, path.join(state, "install.json"));
+        renameWithRetry(record, path.join(state, "install.json"));
       } catch (error) {
-        if (promoted) fs.renameSync(dest, candidate);
-        if (fs.lstatSync(previous, { throwIfNoEntry: false })) fs.renameSync(previous, dest);
+        if (promoted) renameWithRetry(dest, candidate);
+        if (fs.lstatSync(previous, { throwIfNoEntry: false })) renameWithRetry(previous, dest);
         throw error;
       }
     } finally {
-      fs.rmSync(metadata, { recursive: true, force: true });
+      cleanStaging(metadata, deps.log);
     }
   } catch (error) {
     // Never discard the old installation if the OS also refused rollback.
     if (fs.lstatSync(previous, { throwIfNoEntry: false })) {
       throw new Error("Installation failed; previous panel retained at " + previous, { cause: error });
     }
-    fs.rmSync(work, { recursive: true, force: true });
+    cleanStaging(work, deps.log);
     throw error;
   }
-  fs.rmSync(work, { recursive: true, force: true });
+  cleanStaging(work, deps.log);
   if (result.signed) deps.log("Panel installed and signed (self-signed on this computer).");
   else deps.log(`Panel installed unsigned (${result.reason}). It loads only where After Effects honours PlayerDebugMode, which the installer turns on; see docs/setup.md, Troubleshooting.`);
   return result;

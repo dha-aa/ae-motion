@@ -12,6 +12,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { isMain } from "./is-main.ts";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 /** The release version, stamped into the host script as AEM.version (the panel shows it and compares it with updates). */
@@ -98,7 +99,7 @@ export function buildHost(): string {
   return parts.join("\n");
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isMain(import.meta)) {
   try {
     fs.mkdirSync(path.dirname(HOST_OUT), { recursive: true });
     fs.writeFileSync(HOST_OUT, buildHost());

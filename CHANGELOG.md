@@ -6,6 +6,7 @@ All notable changes. Versions follow [semantic versioning](https://semver.org); 
 
 ### Fixed
 - Install and update commands now run from symlinked checkout paths. The installer validates the staged panel and preserves the previous installation if replacement fails.
+- If signed-panel extraction fails, the installer falls back to a complete unsigned copy. It retries briefly when Windows locks a folder during replacement and warns if it cannot clean up staging files after installation.
 
 ## 2.28.4 — 2026-12-23
 
